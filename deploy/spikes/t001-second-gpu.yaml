@@ -1,0 +1,33 @@
+# T001, нода с двумя картами: второй под с другой картой из аннотации.
+# Вместе с t001-annotated показывает, что два пода на одной ноде видят
+# каждый только свою карту.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: t001-annotated-2
+  namespace: aura-spike
+  annotations:
+    aura.dev/gpu-uuid: ${GPU2_UUID}
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: ${NODE}
+  runtimeClassName: nvidia
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: probe
+      image: ${ISAAC_SIM_IMAGE}
+      imagePullPolicy: IfNotPresent
+      command: ["/bin/bash", "-c"]
+      args:
+        - |
+          echo "NVIDIA_VISIBLE_DEVICES=[${NVIDIA_VISIBLE_DEVICES-<unset>}]"
+          echo "--- nvidia-smi -L"; nvidia-smi -L; echo "exit=$?"
+          echo "--- /dev/nvidia*"; ls -1 /dev/nvidia* 2>&1
+          sleep 600
+      env:
+        - name: NVIDIA_VISIBLE_DEVICES
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.annotations['aura.dev/gpu-uuid']
+        - {name: NVIDIA_DRIVER_CAPABILITIES, value: all}

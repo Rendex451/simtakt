@@ -1,0 +1,6 @@
+# Отдельный namespace для спайков фазы 0: всё удаляется одной командой
+# kubectl delete namespace aura-spike.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aura-spike

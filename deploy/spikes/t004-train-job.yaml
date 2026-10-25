@@ -1,0 +1,52 @@
+# T004. Короткое обучение Isaac Lab как Job в форме из contracts/workloads.md
+# (без fetch и upload: код — из образа, результат — в emptyDir). Проверяет,
+# что образ обучает на карте из аннотации шаблона пода. Задаче Cartpole
+# нужен доступ ноды в интернет к облачным ассетам (OMNI_SERVER образа).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: t004-train
+  namespace: aura-spike
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/managed-by: aura
+        aura.dev/kind: job
+        aura.dev/class: training
+      annotations:
+        aura.dev/gpu-uuid: ${GPU_UUID}
+    spec:
+      nodeSelector: {kubernetes.io/hostname: ${NODE}}
+      runtimeClassName: nvidia
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: train
+          image: ${ISAAC_LAB_IMAGE}
+          imagePullPolicy: IfNotPresent
+          workingDir: /workspace/isaaclab
+          command:
+            - /workspace/isaaclab/isaaclab.sh
+            - -p
+            - scripts/reinforcement_learning/rsl_rl/train.py
+            - --task=Isaac-Cartpole-v0
+            - --headless
+            - --num_envs=512
+            - --max_iterations=20
+          env:
+            - name: NVIDIA_VISIBLE_DEVICES
+              valueFrom: {fieldRef: {fieldPath: "metadata.annotations['aura.dev/gpu-uuid']"}}
+            - {name: NVIDIA_DRIVER_CAPABILITIES, value: all}
+            - {name: ACCEPT_EULA, value: "Y"}
+            - {name: PRIVACY_CONSENT, value: "Y"}
+            - {name: AURA_JOB_ID, value: t004-train}
+            - {name: AURA_OUTPUT_DIR, value: /output}
+          volumeMounts:
+            - {name: output, mountPath: /output}
+            - {name: kit-cache, mountPath: /isaac-sim/kit/cache}
+      volumes:
+        - {name: output, emptyDir: {}}
+        - {name: kit-cache, emptyDir: {}}

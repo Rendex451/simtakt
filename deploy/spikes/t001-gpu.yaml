@@ -1,0 +1,79 @@
+# T001. Выдача карты через аннотацию aura.dev/gpu-uuid → Downward API →
+# NVIDIA_VISIBLE_DEVICES, без device plugin и без nvidia.com/gpu.
+#
+# В ENV образа Isaac Sim задано NVIDIA_VISIBLE_DEVICES=all, поэтому каждый под
+# проверяет, что переменная из пода перекрывает значение образа.
+#
+#   t001-annotated      — карта из аннотации: видна ровно она
+#   t001-no-annotation  — аннотации нет: что даёт пустое значение
+#   t001-bad-uuid       — несуществующий UUID: как выглядит отказ в статусе пода
+#   t001-image-default  — переменная не задана подом: что даёт ENV образа
+# Один документ List: якорь &gpuProbe действует только внутри документа.
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: v1
+    kind: Pod
+    metadata:
+      name: t001-annotated
+      namespace: aura-spike
+      annotations:
+        aura.dev/gpu-uuid: ${GPU_UUID}
+    spec: &gpuProbe
+      nodeSelector:
+        kubernetes.io/hostname: ${NODE}
+      runtimeClassName: nvidia
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: probe
+          image: ${ISAAC_SIM_IMAGE}
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              echo "NVIDIA_VISIBLE_DEVICES=[${NVIDIA_VISIBLE_DEVICES-<unset>}]"
+              echo "--- nvidia-smi -L"; nvidia-smi -L; echo "exit=$?"
+              echo "--- /dev/nvidia*"; ls -1 /dev/nvidia* 2>&1
+              sleep 600
+          env:
+            - name: NVIDIA_VISIBLE_DEVICES
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.annotations['aura.dev/gpu-uuid']
+            - {name: NVIDIA_DRIVER_CAPABILITIES, value: all}
+  - apiVersion: v1
+    kind: Pod
+    metadata:
+      name: t001-no-annotation
+      namespace: aura-spike
+    spec: *gpuProbe
+  - apiVersion: v1
+    kind: Pod
+    metadata:
+      name: t001-bad-uuid
+      namespace: aura-spike
+      annotations:
+        aura.dev/gpu-uuid: GPU-00000000-0000-0000-0000-000000000000
+    spec: *gpuProbe
+  - apiVersion: v1
+    kind: Pod
+    metadata:
+      name: t001-image-default
+      namespace: aura-spike
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: ${NODE}
+      runtimeClassName: nvidia
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: probe
+          image: ${ISAAC_SIM_IMAGE}
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              echo "NVIDIA_VISIBLE_DEVICES=[${NVIDIA_VISIBLE_DEVICES-<unset>}]"
+              echo "--- nvidia-smi -L"; nvidia-smi -L; echo "exit=$?"
+              sleep 600

@@ -1,0 +1,134 @@
+# T003. Права на /var/lib/aura для пользователя образа Isaac Sim (не root).
+# fsGroup на hostPath не действует, поэтому проверяются способы дать права:
+#
+#   t003-a  каталог создаёт kubelet (DirectoryOrCreate), ничего не готовим
+#   t003-b  каталог создан заранее на ноде с владельцем ${AURA_UID} (t003-node-prep.sh)
+#   t003-c  каталог создаёт kubelet, init-контейнер от root делает chown
+#   t003-d  кэш ассетов: init от root пишет файлы, как rclone в fetch;
+#           основной контейнер читает их через readOnly-монтирование
+#   t003-e  кэш шейдеров карты общий с обучением: init от root (как образ
+#           Isaac Lab) пишет файл, основной контейнер пытается его изменить
+#
+# Каждый основной контейнер печатает id, владельца и права каталога и
+# результат попытки записи: строки WRITE OK / WRITE FAIL.
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: v1
+    kind: Pod
+    metadata: {name: t003-a, namespace: aura-spike}
+    spec:
+      nodeSelector: {kubernetes.io/hostname: ${NODE}}
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 1
+      containers:
+        - &writer
+          name: check
+          image: ${ISAAC_SIM_IMAGE}
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              id
+              stat -c '%n owner=%u:%g mode=%a' /cache
+              ls -ln /cache
+              if echo ok > /cache/probe-$$ && mkdir -p /cache/sub-$$; then echo "WRITE OK"; else echo "WRITE FAIL"; fi
+              sleep 300
+          volumeMounts: [{name: cache, mountPath: /cache}]
+      volumes:
+        - {name: cache, hostPath: {path: /var/lib/aura/kit-cache/spike-a, type: DirectoryOrCreate}}
+  - apiVersion: v1
+    kind: Pod
+    metadata: {name: t003-b, namespace: aura-spike}
+    spec:
+      nodeSelector: {kubernetes.io/hostname: ${NODE}}
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 1
+      containers: [*writer]
+      volumes:
+        - {name: cache, hostPath: {path: /var/lib/aura/kit-cache/spike-b, type: Directory}}
+  - apiVersion: v1
+    kind: Pod
+    metadata: {name: t003-c, namespace: aura-spike}
+    spec:
+      nodeSelector: {kubernetes.io/hostname: ${NODE}}
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 1
+      initContainers:
+        - name: chown
+          image: ${ISAAC_SIM_IMAGE}
+          imagePullPolicy: IfNotPresent
+          securityContext: {runAsUser: 0, runAsGroup: 0}
+          command: ["/bin/bash", "-c", "chown ${AURA_UID}:${AURA_UID} /cache && stat -c '%n owner=%u:%g mode=%a' /cache"]
+          volumeMounts: [{name: cache, mountPath: /cache}]
+      containers: [*writer]
+      volumes:
+        - {name: cache, hostPath: {path: /var/lib/aura/kit-cache/spike-c, type: DirectoryOrCreate}}
+  - apiVersion: v1
+    kind: Pod
+    metadata: {name: t003-d, namespace: aura-spike}
+    spec:
+      nodeSelector: {kubernetes.io/hostname: ${NODE}}
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 1
+      initContainers:
+        - name: fetch
+          image: ${ISAAC_SIM_IMAGE}
+          imagePullPolicy: IfNotPresent
+          securityContext: {runAsUser: 0, runAsGroup: 0}
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -e
+              umask 022
+              flock /cache/assets/.lock-spike-d sh -c 'mkdir -p /cache/assets/spike-d/meshes && echo asset > /cache/assets/spike-d/meshes/a.usd'
+              ls -lnR /cache/assets/spike-d
+          volumeMounts: [{name: assets, mountPath: /cache/assets}]
+      containers:
+        - name: check
+          image: ${ISAAC_SIM_IMAGE}
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              id
+              if cat /data/assets/spike-d/meshes/a.usd; then echo "READ OK"; else echo "READ FAIL"; fi
+              if touch /data/assets/spike-d/x 2>/dev/null; then echo "RO BROKEN: write succeeded"; else echo "RO OK"; fi
+              sleep 300
+          volumeMounts: [{name: assets, mountPath: /data/assets, readOnly: true}]
+      volumes:
+        - {name: assets, hostPath: {path: /var/lib/aura/cache/assets, type: DirectoryOrCreate}}
+  - apiVersion: v1
+    kind: Pod
+    metadata: {name: t003-e, namespace: aura-spike}
+    spec:
+      nodeSelector: {kubernetes.io/hostname: ${NODE}}
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 1
+      initContainers:
+        - name: training-as-root
+          image: ${ISAAC_SIM_IMAGE}
+          imagePullPolicy: IfNotPresent
+          securityContext: {runAsUser: 0, runAsGroup: 0}
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              chown ${AURA_UID}:${AURA_UID} /cache
+              umask 022
+              mkdir -p /cache/ov && echo root-shader > /cache/ov/shared.bin
+              ls -lnR /cache
+          volumeMounts: [{name: cache, mountPath: /cache}]
+      containers:
+        - name: check
+          image: ${ISAAC_SIM_IMAGE}
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              id
+              if echo session >> /cache/ov/shared.bin; then echo "MODIFY OK"; else echo "MODIFY FAIL"; fi
+              if echo new > /cache/ov/new-$$.bin; then echo "CREATE OK"; else echo "CREATE FAIL"; fi
+              sleep 300
+          volumeMounts: [{name: cache, mountPath: /cache}]
+      volumes:
+        - {name: cache, hostPath: {path: /var/lib/aura/kit-cache/spike-e, type: DirectoryOrCreate}}

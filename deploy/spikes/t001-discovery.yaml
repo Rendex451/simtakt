@@ -1,0 +1,20 @@
+# T001. Под обнаружения карт в форме из contracts/workloads.md: nvidia-smi
+# приходит в контейнер от runtime, вывод — CSV, который разбирает менеджер.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: aura-gpu-discovery-${NODE}
+  namespace: aura-spike
+  labels: {app.kubernetes.io/managed-by: aura, aura.dev/kind: gpu-discovery}
+spec:
+  nodeSelector: {kubernetes.io/hostname: ${NODE}}
+  runtimeClassName: nvidia
+  restartPolicy: Never
+  containers:
+    - name: smi
+      image: ${ISAAC_SIM_IMAGE}
+      imagePullPolicy: IfNotPresent
+      command: ["nvidia-smi", "--query-gpu=index,uuid,name,memory.total", "--format=csv,noheader,nounits"]
+      env:
+        - {name: NVIDIA_VISIBLE_DEVICES, value: all}
+        - {name: NVIDIA_DRIVER_CAPABILITIES, value: utility}

@@ -1,0 +1,72 @@
+# T002. Сессия Isaac Sim с картой из аннотации. Под — по contracts/workloads.md
+# без init-контейнеров fetch и sync (S3 в спайке нет). Кэш шейдеров — общий
+# каталог карты; права на него даёт init-контейнер prepare-cache от root
+# (вариант t003-c). Если T003 показал, что этот вариант не работает, замените
+# том kit-cache на emptyDir: {}.
+#
+# SESSION задаёт суффикс имени: SESSION=b — вторая сессия на той же карте и
+# с тем же кэшем шейдеров.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: t002-session-${SESSION}
+  namespace: aura-spike
+  labels:
+    app.kubernetes.io/managed-by: aura
+    aura.dev/kind: instance
+    aura.dev/class: session
+  annotations:
+    aura.dev/gpu-uuid: ${GPU_UUID}
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: ${NODE}
+  runtimeClassName: nvidia
+  restartPolicy: OnFailure
+  enableServiceLinks: false
+  initContainers:
+    - name: prepare-cache
+      image: ${ISAAC_SIM_IMAGE}
+      imagePullPolicy: IfNotPresent
+      securityContext: {runAsUser: 0, runAsGroup: 0}
+      command: ["/bin/bash", "-c", "chown ${AURA_UID}:${AURA_UID} /cache"]
+      volumeMounts:
+        - {name: kit-cache, mountPath: /cache}
+  containers:
+    - name: isaac-sim
+      image: ${ISAAC_SIM_IMAGE}
+      imagePullPolicy: IfNotPresent
+      command: ["/isaac-sim/runheadless.sh"]
+      args:
+        - --/exts/omni.services.transport.server.http/port=8111
+        - --/app/livestream/port=49100
+        - --/app/livestream/publicEndpointAddress=$(POD_IP)
+        - --exec
+        - /workspace/scripts/scene_server.py
+      env:
+        - name: POD_IP
+          valueFrom: {fieldRef: {fieldPath: status.podIP}}
+        - name: NVIDIA_VISIBLE_DEVICES
+          valueFrom: {fieldRef: {fieldPath: "metadata.annotations['aura.dev/gpu-uuid']"}}
+        - {name: NVIDIA_DRIVER_CAPABILITIES, value: all}
+        - {name: ACCEPT_EULA, value: "Y"}
+        - {name: PRIVACY_CONSENT, value: "Y"}
+      ports:
+        - {containerPort: 49100, protocol: TCP}
+        - {containerPort: 47998, protocol: UDP}
+        - {containerPort: 8111, protocol: TCP}
+      readinessProbe:
+        httpGet: {path: /health, port: 8111}
+        initialDelaySeconds: 30
+        periodSeconds: 10
+        failureThreshold: 90
+      volumeMounts:
+        - {name: scripts, mountPath: /workspace/scripts, readOnly: true}
+        - {name: snapshots, mountPath: /snapshots}
+        - {name: kit-cache, mountPath: /isaac-sim/kit/cache}
+  volumes:
+    - name: scripts
+      configMap: {name: aura-scene-server}
+    - name: snapshots
+      emptyDir: {}
+    - name: kit-cache
+      hostPath: {path: /var/lib/aura/kit-cache/${GPU_UUID}, type: DirectoryOrCreate}
