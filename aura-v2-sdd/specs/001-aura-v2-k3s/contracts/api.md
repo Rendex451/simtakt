@@ -1,0 +1,180 @@
+# Контракт: HTTP API
+
+База — API v1: тот же chi-роутер, JWT, роли и проверка окружения. Ниже — эндпоинты v2; отличия от v1 помечены.
+
+## Общее
+
+- Аутентификация: `Authorization: Bearer <JWT>`, как в v1.
+- Ошибки: `{"error": "<текст>"}` с кодом HTTP.
+- `id` инстансов и обучений — 8 hex-символов.
+
+## Аутентификация и пользователи — без изменений
+
+`POST /auth/login`, `GET/POST /auth/users`, `PUT /auth/users/{username}/password`, `DELETE /auth/users/{username}`.
+
+## Ноды и карты
+
+### `GET /nodes`
+
+```json
+[
+  {
+    "name": "etu-pc-6",
+    "ready": true,
+    "address": "100.120.128.106",
+    "gpus": [
+      {"index": 0, "uuid": "GPU-...", "name": "NVIDIA RTX A5000", "memory_total_mb": 24564,
+       "slots": 4, "used_slots": 2, "state": "active",
+       "workloads": [{"kind": "instance", "id": "a1b2c3d4", "name": "warehouse"}]}
+    ]
+  }
+]
+```
+
+*Отличие от v1:* ноды из Kubernetes, а не из `nodes.json`; карты — вложенным списком.
+
+### `POST /nodes/{node}/discover` — admin
+
+Повторно обнаружить карты ноды. `202`.
+
+## Инстансы
+
+### `POST /instances` — требует права `dev`
+
+```json
+{
+  "name": "warehouse",
+  "env": "dev",
+  "node_id": "etu-pc-6",
+  "gpu_id": "1",
+  "snapshot_id": "",
+  "assets": ["g1_29dof/", "warehouse/"],
+  "restart": "on-failure"
+}
+```
+
+| Поле | Обязательно | Правила |
+| --- | --- | --- |
+| `name` | да | `namePattern` из v1 |
+| `env` | нет | `dev` по умолчанию; должно быть разрешено пользователю |
+| `node_id` | нет | Нода с `aura.dev/gpu=true` |
+| `gpu_id` | нет | Индекс на ноде или UUID; только вместе с `node_id`, если это индекс |
+| `snapshot_id` | нет | Существующий снапшот; проверка совместимости как в v1 |
+| `assets` | нет | Префиксы бакета `assets`, каждый оканчивается на `/` |
+| `restart` | нет | `on-failure` (по умолчанию) или `always` |
+
+**Ответ `201`** — сразу, до создания пода (*отличие от v1:* был `"id": "pending"`):
+
+```json
+{"id": "a1b2c3d4", "name": "warehouse", "status": "creating",
+ "node_id": "etu-pc-6", "gpu_id": "1", "gpu_uuid": "GPU-..."}
+```
+
+**Ошибки:** `400` валидация; `403` нет прав на окружение; `404` нода, карта или снапшот не найдены; `409` указанная карта заполнена; `429` в кластере нет свободных слотов.
+
+### `GET /instances`, `GET /instances/{id}`
+
+```json
+{
+  "id": "a1b2c3d4", "name": "warehouse", "env": "dev", "owner": "dubrovin_d",
+  "status": "ready",
+  "node_id": "etu-pc-6", "gpu_id": "1", "gpu_uuid": "GPU-...",
+  "stream_address": "10.142.1.15",
+  "webrtc_url": "10.142.1.15:49100",
+  "from_snapshot": "",
+  "restarts": 0,
+  "created_at": "2026-10-25T12:00:00Z"
+}
+```
+
+`status`: `creating`, `fetching` (init-контейнер), `starting`, `ready`, `restarting`, `stopped`, `failed`. *Отличие от v1:* адрес — IP пода вместо NetBird IP.
+
+### `DELETE /instances/{id}` — владелец или admin
+
+Удаляет под. `202`.
+
+### `POST /instances/{id}/restart`
+
+Пересоздаёт под с той же спецификацией и той же картой. IP и адрес стрима меняются. `202`.
+
+### `GET /instances/{id}/logs?tail=N`, `GET /instances/{id}/health` — как в v1
+
+### `POST /instances/{id}/scene/load`, `/scene/reset`, `/script/exec` — прокси как в v1
+
+### `POST /instances/{id}/stream/reset` — новое
+
+Прокси в `scene_server` `POST /stream/reset`. Ответ `scene_server` передаётся как есть.
+
+### `POST /instances/{id}/snapshot`
+
+```json
+{"snapshot_id": "warehouse-v3"}
+```
+
+Ответ `201` с метаданными снапшота. *Отличие от v1:* сцена уходит в S3, снапшот не привязан к ноде.
+
+## Снапшоты
+
+`GET /snapshots`, `GET /snapshots/{sid}`, `DELETE /snapshots/{sid}` — как в v1, данные из PostgreSQL и S3; поля `node_id` больше нет.
+
+## Ассеты — новое
+
+### `GET /assets?prefix=...`
+
+Список объектов бакета `assets` под префиксом.
+
+### `POST /assets/uploads`
+
+```json
+{"key": "g1_29dof/meshes/pelvis.usd", "size_bytes": 1048576}
+```
+
+Ответ: `{"url": "<presigned PUT>", "expires_at": "..."}`. Клиент загружает файл напрямую в S3.
+
+## Код — новое
+
+### `GET /code/{sha256}`
+
+`200`, если архив есть; `404` — нет.
+
+## Обучение — новое
+
+### `POST /jobs` — multipart: `spec` (JSON) + `code` (tar.gz, необязательно, если `code_sha256` уже в S3)
+
+```json
+{
+  "name": "g1-flat",
+  "env": "dev",
+  "image": "",
+  "code_sha256": "",
+  "command": ["python", "scripts/train.py", "--task", "G1-Flat-Own-v0", "--headless"],
+  "env_vars": {"NUM_ENVS": "4096"},
+  "assets": ["g1_29dof/"],
+  "datasets": [],
+  "node_id": "", "gpu_id": "",
+  "resume_from": "",
+  "stop_grace_seconds": 120
+}
+```
+
+`image` пустой — `ISAAC_LAB_IMAGE`; иной — только admin. Размер архива — не больше 100 МБ (`413`).
+
+**Ответ `201`:** `{"id": "...", "status": "creating", "node_id": "...", "gpu_id": "...", "gpu_uuid": "...", "code_sha256": "..."}`.
+
+### `GET /jobs`, `GET /jobs/{id}`
+
+Статус, код выхода, `oom_killed`, нода и карта, время старта и завершения, `resume_from`. Данные из Job/пода, после их удаления — из таблицы `jobs`.
+
+### `GET /jobs/{id}/logs?tail=N&follow=true`
+
+### `POST /jobs/{id}/stop`
+
+`{"grace_seconds": 120}` — необязательно. `202`.
+
+### `DELETE /jobs/{id}`
+
+Удаляет Job и под; результаты в S3 остаются. `409`, если обучение ещё работает.
+
+### `GET /jobs/{id}/files`
+
+`[{"key": "model_2000.pt", "size_bytes": 4194304, "url": "<presigned GET>"}]`.
