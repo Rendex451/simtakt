@@ -69,4 +69,4 @@ spec:
     - name: snapshots
       emptyDir: {}
     - name: kit-cache
-      hostPath: {path: /var/lib/aura/kit-cache/${GPU_UUID}, type: DirectoryOrCreate}
+      hostPath: {path: /var/lib/aura/kit-cache/${GPU_UUID}/session, type: DirectoryOrCreate}

@@ -86,7 +86,7 @@ spec:
     - name: snapshots
       emptyDir: {}
     - name: kit-cache
-      hostPath: {path: /var/lib/aura/kit-cache/<gpu-uuid>, type: DirectoryOrCreate}   # per-instance: .../<gpu-uuid>/<id>
+      hostPath: {path: /var/lib/aura/kit-cache/<gpu-uuid>/session, type: DirectoryOrCreate}   # per-instance: .../session/<id>
 ```
 
 **Скрипт `fetch`:** для каждого префикса ассетов — `flock /cache/assets/.lock-<префикс> rclone sync s3:assets/<префикс> /cache/assets/<префикс>`; если задан снапшот — `rclone copy s3:snapshots/<sid> /snapshots/<sid>`. Любая ошибка — ненулевой код, под не стартует, статус инстанса `failed` с причиной.
@@ -167,7 +167,7 @@ spec:
         - {name: output, emptyDir: {}}
         - {name: resume, emptyDir: {}}
         - {name: assets-cache, hostPath: {path: /var/lib/aura/cache/assets, type: DirectoryOrCreate}}
-        - {name: kit-cache, hostPath: {path: /var/lib/aura/kit-cache/<gpu-uuid>, type: DirectoryOrCreate}}
+        - {name: kit-cache, hostPath: {path: /var/lib/aura/kit-cache/<gpu-uuid>/training, type: DirectoryOrCreate}}
 ```
 
 **Статусы:** из состояния контейнера `train`: код 0 → `succeeded`; 75 → `checkpointed`; `OOMKilled` → `failed` (`oom_killed: true`); 137/143 после остановки через API → `stopped`; иной код → `failed`. Код выхода фиксируется в таблице `jobs`, как только informer его увидел.

@@ -2,7 +2,7 @@
 
 Проверки допущений плана на стенде (задачи T001–T004 в `specs/001-aura-v2-k3s/tasks.md`).
 Всё создаётся в namespace `aura-spike` и на ноде — в каталогах `/var/lib/aura/kit-cache/spike-*`,
-`/var/lib/aura/cache/assets/spike-d` и `/var/lib/aura/kit-cache/<gpu-uuid>`.
+`/var/lib/aura/cache/assets/spike-d` и `/var/lib/aura/kit-cache/<gpu-uuid>/session`.
 
 Порядок: T001 → T003 → T002 → T004. T002 использует способ выдачи прав из T003.
 
@@ -131,7 +131,7 @@ kubectl -n aura-spike get pod t002-session-a -o wide -w          # ждать RE
    ```
    Ожидание: обе `Ready`, обе стримят. Записать время до `Ready` каждой и ошибки в логах:
    `kubectl -n aura-spike logs t002-session-b | grep -iE 'cache|lock|corrupt|error' | tail -50`.
-   Размер кэша: `sudo du -sh /var/lib/aura/kit-cache/$GPU_UUID` на ноде.
+   Размер кэша: `sudo du -sh /var/lib/aura/kit-cache/$GPU_UUID/session` на ноде.
 
 ## T004. Образ Isaac Lab
 
@@ -198,4 +198,4 @@ kubectl delete namespace aura-spike
 sudo rm -rf /var/lib/aura/kit-cache/spike-* /var/lib/aura/cache/assets/spike-d /var/lib/aura/cache/assets/.lock-spike-d
 ```
 
-Кэш шейдеров `/var/lib/aura/kit-cache/<gpu-uuid>` можно оставить: это тот же каталог, что использует AURA.
+Кэш шейдеров `/var/lib/aura/kit-cache/<gpu-uuid>/session` можно оставить: это тот же каталог, что использует AURA.
