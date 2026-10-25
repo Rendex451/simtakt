@@ -44,7 +44,16 @@ grep -vE '^\s*(#|$)' /etc/nvidia-container-runtime/config.toml
 sudo grep -n -A4 nvidia /var/lib/rancher/k3s/agent/etc/containerd/config.toml
 ```
 
-Если device plugin установлен — удалите его DaemonSet до T001.
+Прототип (`reference/prototype`) ставит NVIDIA device plugin и держит сессии в `aura-proto`.
+До T001 уберите и то и другое — device plugin занимает карты в учёте kubelet, а сессии
+прототипа — память GPU:
+
+```bash
+kubectl delete namespace aura-proto --ignore-not-found
+helm -n nvidia-device-plugin uninstall nvdp
+kubectl delete namespace nvidia-device-plugin --ignore-not-found
+kubectl label nodes -l aura.dev/gpu=true nvidia.com/gpu.present-
+```
 
 ## T001. Карта через аннотацию
 
@@ -92,11 +101,11 @@ UID пользователя образа печатает `id` в логе `t00
 
 ## T002. Сессия Isaac Sim со стримом
 
-`scene_server.py` берётся из v1 (из корня репозитория):
+`scene_server.py` берётся из прототипа (в нём есть `/stream/status` и `/stream/reset`):
 
 ```bash
 kubectl -n aura-spike create configmap aura-scene-server \
-  --from-file=scene_server.py=../../../scripts/scene_server.py
+  --from-file=scene_server.py=../../reference/prototype/03-session/scene_server.py
 SESSION=a ./render.sh t002-session.yaml | kubectl apply -f -
 kubectl -n aura-spike get pod t002-session-a -o wide -w          # ждать READY 1/1, запомнить IP
 ```
@@ -107,6 +116,8 @@ kubectl -n aura-spike get pod t002-session-a -o wide -w          # ждать RE
 2. `kubectl -n aura-spike exec t002-session-a -- nvidia-smi -L` — ровно карта `GPU_UUID`.
 3. С машины в NetBird: Isaac Sim WebRTC Streaming Client на IP пода — видна картинка, работает
    управление. Отключиться и подключиться снова — записать, проходит ли повторное подключение.
+   Если клиент получает «No offer is received from remote»: с той же машины
+   `curl -X POST http://<IP пода>:8111/stream/reset` и подключиться ещё раз — записать, помогло ли.
 4. Пока стрим открыт, на ноде:
    `nvidia-smi --query-gpu=index,encoder.stats.sessionCount,encoder.stats.averageFps --format=csv` —
    на карте `GPU_UUID` есть сессия кодировщика.
