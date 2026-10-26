@@ -105,13 +105,15 @@ Informers подов (метка `app.kubernetes.io/managed-by=aura`) и нод 
 | `NAMESPACE` | `aura` |
 | `ISAAC_SIM_IMAGE` | `nvcr.io/nvidia/isaac-sim:5.1.0` |
 | `ISAAC_LAB_IMAGE` | `nvcr.io/nvidia/isaac-lab:2.3.2` |
-| `RCLONE_IMAGE` | `rclone/rclone:<закреплённая версия>` |
+| `RCLONE_IMAGE` | `rclone/rclone:1.75.2` |
 | `ISAAC_SIM_UID` | `1234` (пользователь `isaac-sim` образа Isaac Sim) |
 | `GPU_SLOTS` | `4` |
 | `PLACEMENT_STRATEGY` | `least-loaded` |
 | `KIT_CACHE_MODE` | `per-gpu` (`per-instance` — запасной) |
 | `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | из Secret |
 | `DATABASE_URL`, `JWT_SECRET` | из Secret |
+| `ADMIN_PASSWORD` | из Secret; пустой оставляет учётку admin нетронутой (как в v1) |
+| `LOG_LEVEL` | `info` |
 | `RESERVATION_TTL` | `10m` |
 
 ## Миграция с v1
