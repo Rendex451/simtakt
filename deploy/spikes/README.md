@@ -1,7 +1,7 @@
-# Спайки фазы 0
+# Спайки
 
-Проверки допущений плана на стенде (задачи T001–T004 в `specs/001-aura-v2-k3s/tasks.md`).
-Всё создаётся в namespace `aura-spike` и на ноде — в каталогах `/var/lib/aura/kit-cache/spike-*`,
+Проверки допущений плана на стенде (задачи T001–T004 и T045 в `specs/001-aura-v2-k3s/tasks.md`).
+T001–T004 создают всё в namespace `aura-spike` и на ноде — в каталогах `/var/lib/aura/kit-cache/spike-*`,
 `/var/lib/aura/cache/assets/spike-d` и `/var/lib/aura/kit-cache/<gpu-uuid>/session`.
 
 Порядок: T001 → T003 → T002 → T004. T002 использует способ выдачи прав из T003.
@@ -13,6 +13,7 @@
 | `t003-permissions.yaml`, `t003-node-prep.sh` | Права пользователя образа Isaac Sim на каталоги `/var/lib/aura` |
 | `t002-session.yaml` | Сессия Isaac Sim со стримом по IP пода |
 | `t004-isaac-lab.yaml`, `t004-train-job.yaml` | Образ Isaac Lab: версии, точка входа, SIGTERM → код 75, обучение как Job |
+| `t045-train-job.yaml` | Обучение Cartpole с ассетами NVIDIA из кэша ноды (namespace `aura`, нужен развёрнутый AURA) |
 | `render.sh` | Подставляет параметры стенда в манифест |
 | `collect.sh` | Собирает статусы, коды выхода, события и логи всех подов в один файл |
 
@@ -191,6 +192,44 @@ kubectl -n aura-spike logs t004-inspect
    итерации и общее время.
 
 Если `2.3.2` не проходит — повторите T004 с `ISAAC_LAB_IMAGE=nvcr.io/nvidia/isaac-lab:2.3.1`.
+
+## T045. Ассеты NVIDIA из кэша ноды
+
+Нужен развёрнутый AURA (`deploy/k8s`) и образы Isaac Sim, Isaac Lab и rclone на GPU-ноде.
+
+1. **Копирование ассетов.** С машины, где открывается облако NVIDIA (ноутбук), в S3 AURA.
+   Ключи — из `deploy/k8s/secrets.yaml` (`RCLONE_CONFIG_S3_ACCESS_KEY_ID`/`SECRET_ACCESS_KEY`):
+   ```bash
+   cd aura-mngr
+   S3_ENDPOINT=http://100.120.128.103:30333 S3_ACCESS_KEY=aura S3_SECRET_KEY=<ключ> ./deploy/nvidia-assets.sh
+   ```
+   Без аргументов копируются префиксы Cartpole: `Isaac/IsaacLab/Robots/Classic/Cartpole/` (61 КБ) и
+   `Isaac/Environments/Grid/` (3,5 МБ). Ожидание: для каждого префикса два одинаковых `Total size` —
+   в облаке NVIDIA и в S3 AURA.
+2. **Сессия.** В UI создать инстанс с ассетами `nvidia/isaac/5.1/Isaac/IsaacLab/Robots/Classic/Cartpole/`,
+   дождаться `ready` и загрузить сцену:
+   ```bash
+   curl -s -H "$H" -X POST $API/instances/$ID/scene/load \
+     -d '{"scene_path":"/data/assets/nvidia/isaac/5.1/Isaac/IsaacLab/Robots/Classic/Cartpole/cartpole.usd"}'
+   ```
+   Ожидание: `{"status":"ok",...}`, в стриме — тележка с шестом. В Content-браузере Isaac Sim
+   (вкладка Isaac Sim) — дерево `/data/assets/nvidia/isaac/5.1/Isaac`.
+3. **Обучение.**
+   ```bash
+   cd deploy/spikes
+   NODE=etu-pc-6 GPU_UUID=GPU-83138fc1-d198-e128-24e2-80d06cbf0749 ./render.sh t045-train-job.yaml | kubectl apply -f -
+   kubectl -n aura logs -f job/t045-train -c fetch
+   kubectl -n aura logs -f job/t045-train -c train
+   ```
+   Ожидание: Job `Complete`, итерации rsl_rl до 20, в логе нет обращений к облаку:
+   `kubectl -n aura logs job/t045-train -c train | grep -c omniverse-content-production` — `0`.
+   Если обучение падает с `Could not open asset` или `Crate file missing TOKENS section`, а путь в ошибке
+   начинается с `https://omniverse-content-production…` — `--kit_args` не дошёл до Isaac Lab; пришлите
+   лог и вывод
+   `kubectl -n aura logs job/t045-train -c train | grep -iE 'asset_root|nucleus|kit_args' | head -30`.
+   Если путь локальный (`/data/assets/...`) — не хватает префикса: скопируйте его п. 1 с аргументом
+   (относительно `Assets/Isaac/5.1/`) и добавьте в `fetch` манифеста.
+4. Уборка: `kubectl -n aura delete job t045-train`.
 
 ## Что прислать
 
