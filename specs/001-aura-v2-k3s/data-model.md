@@ -17,7 +17,7 @@
 | `state` | text | `active`, `missing` |
 | `discovered_at` | timestamptz | Последнее обнаружение |
 
-Уникальность `(node, index)`.
+Уникальность `(node, index)` среди карт в состоянии `active`: пропавшая карта остаётся строкой `missing`, а её индекс может занять новая.
 
 ### `snapshots`
 
@@ -47,9 +47,14 @@
 | `node`, `gpu_uuid` | text | Где выполнялся |
 | `status` | text | Последний известный статус |
 | `exit_code` | int, nullable | |
+| `oom_killed` | bool | Контейнер завершён по `OOMKilled` (статус `failed` с признаком) |
 | `created_at`, `started_at`, `finished_at` | timestamptz | |
 
 Таблица нужна, потому что Job и его под со временем удаляются, а история и результаты должны оставаться.
+
+### `schema_migrations`
+
+Применённые миграции (`version`, `name`, `applied_at`); миграции встроены в бинарник менеджера и применяются при старте.
 
 ### `events`
 
