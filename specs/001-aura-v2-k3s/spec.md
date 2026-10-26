@@ -185,5 +185,5 @@ AURA управляет интерактивными сессиями Isaac Sim 
 
 ## Требует уточнения
 
-- **[NEEDS CLARIFICATION]** Тег образа Isaac Lab 2.x, совместимого с Isaac Sim 5.1, и его точка входа.
+- **[NEEDS CLARIFICATION]** Точка входа кода обучения в образе Isaac Lab: `isaaclab.sh -p` и `python.sh` не передают SIGTERM процессу Python, `python` в `PATH` нет (research.md, T004). Образ — `nvcr.io/nvidia/isaac-lab:2.3.2`.
 - **[NEEDS CLARIFICATION]** Безопасно ли нескольким сессиям одновременно писать в общий кэш шейдеров карты (проверяется на стенде; задача T002; запасной режим — каталог на инстанс, FR-045).

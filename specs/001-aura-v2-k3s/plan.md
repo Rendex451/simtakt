@@ -102,7 +102,7 @@ Informers подов (метка `app.kubernetes.io/managed-by=aura`) и нод 
 | --- | --- |
 | `NAMESPACE` | `aura` |
 | `ISAAC_SIM_IMAGE` | `nvcr.io/nvidia/isaac-sim:5.1.0` |
-| `ISAAC_LAB_IMAGE` | уточняется (Isaac Lab 2.x) |
+| `ISAAC_LAB_IMAGE` | `nvcr.io/nvidia/isaac-lab:2.3.2` |
 | `RCLONE_IMAGE` | `rclone/rclone:<закреплённая версия>` |
 | `GPU_SLOTS` | `4` |
 | `PLACEMENT_STRATEGY` | `least-loaded` |
