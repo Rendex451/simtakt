@@ -18,7 +18,7 @@
 
 ## Фаза 1. Основа
 
-- [ ] **T010** Скелет Go-модуля `aura-mngr` в каталоге `aura-mngr/` по структуре из `plan.md`. Код v1 в корне репозитория не меняется.
+- [x] **T010** Скелет Go-модуля `aura-mngr` в каталоге `aura-mngr/` по структуре из `plan.md`. Код v1 в корне репозитория не меняется.
 - [ ] **T011** [P] `internal/config`: переменные из `plan.md`, тесты.
 - [ ] **T012** [P] Общий `pgxpool` в `main`, миграции таблиц `gpus`, `snapshots`, `jobs`, `events` (`users` из v1 без изменений).
 - [ ] **T013** [P] `internal/k8s`: клиент (in-cluster и kubeconfig для разработки), informers подов (`app.kubernetes.io/managed-by=aura`) и нод (`aura.dev/gpu=true`).

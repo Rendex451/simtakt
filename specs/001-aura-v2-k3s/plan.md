@@ -38,6 +38,7 @@ cmd/
 internal/
   api/                     # хендлеры (из v1) + jobs, assets, gpus, stream
   config/
+  logger/                  # slog (из v1)
   k8s/                     # клиент, informers, построители спецификаций подов и Job
     podspec/               # чистые функции: SessionPod(), TrainingJob() — без вызовов API
   gpu/                     # учёт карт: обнаружение, занятость, резервы
