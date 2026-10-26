@@ -28,7 +28,7 @@ func newTestServer(t *testing.T) *testServer {
 	if err := a.CreateUser(ctx, "dev1", "dev-pass", auth.RoleDeveloper, auth.EnvDev); err != nil {
 		t.Fatal(err)
 	}
-	return &testServer{h: NewServer(a).Router(), users: users}
+	return &testServer{h: NewServer(Deps{Auth: a}).Router(), users: users}
 }
 
 func (s *testServer) do(t *testing.T, method, path, token, body string) (int, map[string]any) {

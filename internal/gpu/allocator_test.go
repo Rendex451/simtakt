@@ -260,3 +260,38 @@ func TestAllocator_concurrentReserve(t *testing.T) {
 		t.Errorf("used = %v, want both gpus full", got)
 	}
 }
+
+func TestAllocator_usageIncludesUnavailableGPUs(t *testing.T) {
+	e := newEnv(t,
+		[]Record{
+			record("pc-6", 0, "GPU-a", 4, StateActive),
+			record("pc-6", 1, "GPU-old", 4, StateMissing),
+			record("pc-7", 0, "GPU-c", 4, StateActive),
+		},
+		[]*corev1.Node{readyNode("pc-6", true), readyNode("pc-7", false)},
+		auraPod("run1", "GPU-a", corev1.PodRunning),
+		auraPod("onc", "GPU-c", corev1.PodRunning),
+	)
+	if _, _, err := e.alloc.Reserve(context.Background(), placement.Request{}, placement.Workload{Kind: "instance", ID: "res"}); err != nil {
+		t.Fatal(err)
+	}
+	usage, err := e.alloc.Usage(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]string{}
+	for _, u := range usage {
+		for _, w := range u.Workloads {
+			got[u.UUID] = append(got[u.UUID], w.ID)
+		}
+		if _, ok := got[u.UUID]; !ok {
+			got[u.UUID] = nil
+		}
+	}
+	if len(got) != 3 {
+		t.Fatalf("usage covers %d gpus, want all 3", len(got))
+	}
+	if fmt.Sprint(got["GPU-a"]) != "[res run1]" || fmt.Sprint(got["GPU-c"]) != "[onc]" || got["GPU-old"] != nil {
+		t.Errorf("usage = %v", got)
+	}
+}

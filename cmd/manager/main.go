@@ -126,7 +126,12 @@ func main() {
 		slog.Error("failed to initialize auth", slog.Any("error", err))
 		os.Exit(1)
 	}
-	srv := api.NewServer(authSvc)
+	srv := api.NewServer(api.Deps{
+		Auth:      authSvc,
+		Nodes:     kubeCache.Nodes(),
+		GPUs:      allocator,
+		Discovery: nodeDiscovery,
+	})
 
 	slog.Info("manager started", slog.Int("port", 8080))
 	if err := http.ListenAndServe(":8080", srv.Router()); err != nil {

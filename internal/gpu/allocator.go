@@ -73,14 +73,14 @@ func (a *Allocator) Reserve(ctx context.Context, req placement.Request, w placem
 	if _, dup := a.reserved[w.ID]; dup {
 		return Reservation{}, placement.Decision{}, fmt.Errorf("workload %s already has a reservation", w.ID)
 	}
-	gpus, notReady, err := a.state(ctx)
+	s, err := a.state(ctx)
 	if err != nil {
 		return Reservation{}, placement.Decision{}, err
 	}
-	if req.Node != "" && notReady[req.Node] {
+	if req.Node != "" && s.notReady[req.Node] {
 		return Reservation{}, placement.Decision{}, fmt.Errorf("%w: %s", ErrNodeNotReady, req.Node)
 	}
-	d, err := placement.Place(gpus, req, a.strategy)
+	d, err := placement.Place(s.placeable, req, a.strategy)
 	if err != nil {
 		return Reservation{}, placement.Decision{}, err
 	}
@@ -117,19 +117,41 @@ func (a *Allocator) ObservePod(p *corev1.Pod) {
 func (a *Allocator) State(ctx context.Context) ([]placement.GPU, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	gpus, _, err := a.state(ctx)
-	return gpus, err
+	s, err := a.state(ctx)
+	return s.placeable, err
+}
+
+// Usage — карта из учёта и нагрузки, занимающие её слоты.
+type Usage struct {
+	Record
+	Workloads []placement.Workload
+}
+
+// Usage — все карты учёта, включая пропавшие и карты неготовых нод, с их
+// занятостью (для GET /nodes).
+func (a *Allocator) Usage(ctx context.Context) ([]Usage, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s, err := a.state(ctx)
+	return s.usage, err
+}
+
+type snapshot struct {
+	// placeable — активные карты готовых нод: в размещении участвуют только они.
+	placeable []placement.GPU
+	usage     []Usage
+	notReady  map[string]bool
 }
 
 // state собирает занятость карт. Вызывается под a.mu.
-func (a *Allocator) state(ctx context.Context) ([]placement.GPU, map[string]bool, error) {
+func (a *Allocator) state(ctx context.Context) (snapshot, error) {
 	records, err := a.records.List(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to list gpus: %w", err)
+		return snapshot{}, fmt.Errorf("failed to list gpus: %w", err)
 	}
 	nodes, err := a.nodes.List(labels.Everything())
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to list nodes: %w", err)
+		return snapshot{}, fmt.Errorf("failed to list nodes: %w", err)
 	}
 	ready := map[string]bool{}
 	notReady := map[string]bool{}
@@ -141,24 +163,10 @@ func (a *Allocator) state(ctx context.Context) ([]placement.GPU, map[string]bool
 		}
 	}
 
-	byUUID := map[string]*placement.GPU{}
-	var order []string
-	for _, r := range records {
-		// Карта участвует в размещении, только если она найдена последним
-		// обнаружением и её нода есть в кластере и готова.
-		if r.State != StateActive || !ready[r.Node] {
-			continue
-		}
-		byUUID[r.UUID] = &placement.GPU{
-			Node: r.Node, Index: r.Index, UUID: r.UUID, Name: r.Name,
-			MemoryTotalMB: r.MemoryTotalMB, Slots: r.Slots,
-		}
-		order = append(order, r.UUID)
-	}
-
+	workloads := map[string][]placement.Workload{}
 	pods, err := a.pods.List(labels.Everything())
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to list pods: %w", err)
+		return snapshot{}, fmt.Errorf("failed to list pods: %w", err)
 	}
 	seen := map[string]bool{}
 	for _, p := range pods {
@@ -168,9 +176,7 @@ func (a *Allocator) state(ctx context.Context) ([]placement.GPU, map[string]bool
 		}
 		w := workloadOf(p)
 		seen[w.ID] = true
-		if g, ok := byUUID[uuid]; ok {
-			g.Workloads = append(g.Workloads, w)
-		}
+		workloads[uuid] = append(workloads[uuid], w)
 	}
 
 	now := a.now()
@@ -187,18 +193,25 @@ func (a *Allocator) state(ctx context.Context) ([]placement.GPU, map[string]bool
 			delete(a.reserved, id)
 			continue
 		}
-		if g, ok := byUUID[r.GPUUUID]; ok {
-			g.Workloads = append(g.Workloads, r.Workload)
-		}
+		workloads[r.GPUUUID] = append(workloads[r.GPUUUID], r.Workload)
 	}
 
-	gpus := make([]placement.GPU, 0, len(order))
-	for _, uuid := range order {
-		g := byUUID[uuid]
-		sort.Slice(g.Workloads, func(i, j int) bool { return g.Workloads[i].ID < g.Workloads[j].ID })
-		gpus = append(gpus, *g)
+	s := snapshot{notReady: notReady}
+	for _, r := range records {
+		ws := workloads[r.UUID]
+		sort.Slice(ws, func(i, j int) bool { return ws[i].ID < ws[j].ID })
+		s.usage = append(s.usage, Usage{Record: r, Workloads: ws})
+		// Карта участвует в размещении, только если она найдена последним
+		// обнаружением и её нода есть в кластере и готова.
+		if r.State != StateActive || !ready[r.Node] {
+			continue
+		}
+		s.placeable = append(s.placeable, placement.GPU{
+			Node: r.Node, Index: r.Index, UUID: r.UUID, Name: r.Name,
+			MemoryTotalMB: r.MemoryTotalMB, Slots: r.Slots, Workloads: ws,
+		})
 	}
-	return gpus, notReady, nil
+	return s, nil
 }
 
 func workloadOf(p *corev1.Pod) placement.Workload {

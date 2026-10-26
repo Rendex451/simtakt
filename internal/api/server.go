@@ -12,14 +12,27 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	corelisters "k8s.io/client-go/listers/core/v1"
 )
 
-type Server struct {
-	auth *auth.Service
+// Deps — зависимости хендлеров.
+type Deps struct {
+	Auth *auth.Service
+	// Nodes — GPU-ноды из кэша informer.
+	Nodes     corelisters.NodeLister
+	GPUs      GPUUsage
+	Discovery DiscoveryQueue
 }
 
-func NewServer(a *auth.Service) *Server {
-	return &Server{auth: a}
+type Server struct {
+	auth      *auth.Service
+	nodes     corelisters.NodeLister
+	gpus      GPUUsage
+	discovery DiscoveryQueue
+}
+
+func NewServer(d Deps) *Server {
+	return &Server{auth: d.Auth, nodes: d.Nodes, gpus: d.GPUs, discovery: d.Discovery}
 }
 
 func (s *Server) Router() http.Handler {
@@ -44,7 +57,10 @@ func (s *Server) Router() http.Handler {
 			r.Post("/auth/users", authH.CreateUser)
 			r.Put("/auth/users/{username}/password", authH.UpdatePassword)
 			r.Delete("/auth/users/{username}", authH.DeleteUser)
+			r.Post("/nodes/{node}/discover", s.discoverNode)
 		})
+
+		r.Get("/nodes", s.listNodes)
 	})
 	return r
 }
