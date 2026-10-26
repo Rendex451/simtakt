@@ -112,6 +112,7 @@ Informers подов (метка `app.kubernetes.io/managed-by=aura`) и нод 
 | `PLACEMENT_STRATEGY` | `least-loaded` |
 | `KIT_CACHE_MODE` | `per-gpu` (`per-instance` — запасной) |
 | `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | из Secret |
+| `S3_PUBLIC_ENDPOINT` | адрес S3 для пользователей, на него строятся presigned-ссылки; пусто — `S3_ENDPOINT` |
 | `DATABASE_URL`, `JWT_SECRET` | из Secret |
 | `ADMIN_PASSWORD` | из Secret; пустой оставляет учётку admin нетронутой (как в v1) |
 | `LOG_LEVEL` | `info` |

@@ -42,6 +42,7 @@ func TestLoad_defaults(t *testing.T) {
 		KitCacheMode:      KitCachePerGPU,
 		ReservationTTL:    10 * time.Minute,
 		S3Endpoint:        "http://seaweedfs-s3.aura:8333",
+		S3PublicEndpoint:  "http://seaweedfs-s3.aura:8333",
 		S3AccessKey:       "aura",
 		S3SecretKey:       "s3cret",
 		DatabaseURL:       "postgres://aura@postgres.aura:5432/aura",
@@ -54,21 +55,23 @@ func TestLoad_defaults(t *testing.T) {
 
 func TestLoad_overrides(t *testing.T) {
 	cfg, err := load(env(map[string]string{
-		"NAMESPACE":       "aura-dev",
-		"KUBECONFIG":      "/home/dev/.kube/aura",
-		"ISAAC_LAB_IMAGE": "registry.local/isaac-lab:2.3.1",
-		"ISAAC_SIM_UID":   "1000",
-		"GPU_SLOTS":       "2",
-		"KIT_CACHE_MODE":  "per-instance",
-		"RESERVATION_TTL": "90s",
-		"ADMIN_PASSWORD":  "admin",
+		"NAMESPACE":          "aura-dev",
+		"KUBECONFIG":         "/home/dev/.kube/aura",
+		"ISAAC_LAB_IMAGE":    "registry.local/isaac-lab:2.3.1",
+		"ISAAC_SIM_UID":      "1000",
+		"GPU_SLOTS":          "2",
+		"KIT_CACHE_MODE":     "per-instance",
+		"RESERVATION_TTL":    "90s",
+		"ADMIN_PASSWORD":     "admin",
+		"S3_PUBLIC_ENDPOINT": "http://100.120.128.103:30333",
 	}))
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	if cfg.Namespace != "aura-dev" || cfg.Kubeconfig != "/home/dev/.kube/aura" || cfg.IsaacLabImage != "registry.local/isaac-lab:2.3.1" ||
 		cfg.IsaacSimUID != 1000 || cfg.GPUSlots != 2 || cfg.KitCacheMode != KitCachePerInstance ||
-		cfg.ReservationTTL != 90*time.Second || cfg.AdminPassword != "admin" {
+		cfg.ReservationTTL != 90*time.Second || cfg.AdminPassword != "admin" ||
+		cfg.S3PublicEndpoint != "http://100.120.128.103:30333" {
 		t.Errorf("overrides not applied: %+v", *cfg)
 	}
 }

@@ -37,9 +37,12 @@ type Config struct {
 	KitCacheMode      string
 	ReservationTTL    time.Duration
 
-	S3Endpoint  string
-	S3AccessKey string
-	S3SecretKey string
+	S3Endpoint string
+	// S3PublicEndpoint — адрес S3 для пользователей: на него строятся
+	// presigned-ссылки. Пустой — S3Endpoint.
+	S3PublicEndpoint string
+	S3AccessKey      string
+	S3SecretKey      string
 
 	DatabaseURL string
 	JWTSecret   string
@@ -71,6 +74,7 @@ func load(getenv func(string) string) (*Config, error) {
 		PlacementStrategy: str("PLACEMENT_STRATEGY", StrategyLeastLoaded),
 		KitCacheMode:      str("KIT_CACHE_MODE", KitCachePerGPU),
 		S3Endpoint:        str("S3_ENDPOINT", ""),
+		S3PublicEndpoint:  str("S3_PUBLIC_ENDPOINT", ""),
 		S3AccessKey:       str("S3_ACCESS_KEY", ""),
 		S3SecretKey:       str("S3_SECRET_KEY", ""),
 		DatabaseURL:       str("DATABASE_URL", ""),
@@ -124,6 +128,9 @@ func load(getenv func(string) string) (*Config, error) {
 
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
+	}
+	if cfg.S3PublicEndpoint == "" {
+		cfg.S3PublicEndpoint = cfg.S3Endpoint
 	}
 	return cfg, nil
 }

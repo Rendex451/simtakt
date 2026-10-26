@@ -35,6 +35,8 @@ AURA v2 — менеджер сессий Isaac Sim и обучения Isaac La
 
 ```bash
 go test ./...                     # тестам с БД нужен DATABASE_TEST_DSN, иначе скип
+# тестам S3 нужен S3_TEST_ENDPOINT, например SeaweedFS:
+#   docker run -d -p 8333:8333 chrislusf/seaweedfs server -s3
 pytest scripts/test_scene_server.py
 ```
 

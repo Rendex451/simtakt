@@ -14,6 +14,7 @@ import (
 	"aura-mngr/internal/k8s"
 	"aura-mngr/internal/logger"
 	"aura-mngr/internal/repository"
+	"aura-mngr/internal/storage/s3"
 )
 
 func main() {
@@ -43,6 +44,22 @@ func main() {
 		os.Exit(1)
 	}
 	slog.Info("database ready")
+
+	store, err := s3.New(s3.Options{
+		Endpoint:       cfg.S3Endpoint,
+		PublicEndpoint: cfg.S3PublicEndpoint,
+		AccessKey:      cfg.S3AccessKey,
+		SecretKey:      cfg.S3SecretKey,
+	})
+	if err != nil {
+		slog.Error("failed to create s3 client", slog.Any("error", err))
+		os.Exit(1)
+	}
+	if err := store.CheckBuckets(ctx, s3.BucketAssets, s3.BucketSnapshots, s3.BucketCode, s3.BucketRuns); err != nil {
+		slog.Error("s3 buckets are not available", slog.Any("error", err))
+		os.Exit(1)
+	}
+	slog.Info("s3 ready", slog.String("endpoint", cfg.S3Endpoint))
 
 	kube, _, err := k8s.NewClient(cfg.Kubeconfig)
 	if err != nil {
