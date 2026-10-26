@@ -30,13 +30,13 @@ func testPool(t *testing.T) *GPUs {
 	return NewGPUs(pool, 4)
 }
 
-func gpusOf(t *testing.T, r *GPUs, node string) map[string]GPU {
+func gpusOf(t *testing.T, r *GPUs, node string) map[string]gpu.Record {
 	t.Helper()
 	all, err := r.List(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := map[string]GPU{}
+	m := map[string]gpu.Record{}
 	for _, g := range all {
 		if g.Node == node {
 			m[g.UUID] = g
@@ -56,7 +56,7 @@ func TestGPUs_ReplaceNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := gpusOf(t, r, "test-a")
-	if len(got) != 2 || got["GPU-test-1"].State != GPUActive || got["GPU-test-1"].Slots != 4 {
+	if len(got) != 2 || got["GPU-test-1"].State != gpu.StateActive || got["GPU-test-1"].Slots != 4 {
 		t.Fatalf("after first discovery: %+v", got)
 	}
 
@@ -68,13 +68,13 @@ func TestGPUs_ReplaceNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = gpusOf(t, r, "test-a")
-	if got["GPU-test-1"].State != GPUMissing {
+	if got["GPU-test-1"].State != gpu.StateMissing {
 		t.Errorf("GPU-test-1 state = %s, want missing", got["GPU-test-1"].State)
 	}
-	if g := got["GPU-test-2"]; g.State != GPUActive || g.Index != 0 {
+	if g := got["GPU-test-2"]; g.State != gpu.StateActive || g.Index != 0 {
 		t.Errorf("GPU-test-2 = %+v, want active at index 0", g)
 	}
-	if g := got["GPU-test-3"]; g.State != GPUActive || g.Index != 1 || g.Name != "RTX 4090" {
+	if g := got["GPU-test-3"]; g.State != gpu.StateActive || g.Index != 1 || g.Name != "RTX 4090" {
 		t.Errorf("GPU-test-3 = %+v, want active at index 1", g)
 	}
 
@@ -85,7 +85,7 @@ func TestGPUs_ReplaceNode(t *testing.T) {
 	if _, ok := gpusOf(t, r, "test-a")["GPU-test-3"]; ok {
 		t.Error("GPU-test-3 is still listed on test-a")
 	}
-	if g := gpusOf(t, r, "test-b")["GPU-test-3"]; g.State != GPUActive {
+	if g := gpusOf(t, r, "test-b")["GPU-test-3"]; g.State != gpu.StateActive {
 		t.Errorf("GPU-test-3 on test-b = %+v, want active", g)
 	}
 
@@ -94,7 +94,7 @@ func TestGPUs_ReplaceNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	for uuid, g := range gpusOf(t, r, "test-a") {
-		if g.State != GPUMissing {
+		if g.State != gpu.StateMissing {
 			t.Errorf("%s state = %s after empty discovery, want missing", uuid, g.State)
 		}
 	}

@@ -8,13 +8,17 @@ import (
 	"os"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/client-go/tools/cache"
 
 	"aura-mngr/internal/config"
+	"aura-mngr/internal/gpu"
 	"aura-mngr/internal/k8s"
 	"aura-mngr/internal/logger"
 	"aura-mngr/internal/repository"
 	"aura-mngr/internal/storage/s3"
+	"aura-mngr/pkg/placement"
 )
 
 func main() {
@@ -67,6 +71,23 @@ func main() {
 		os.Exit(1)
 	}
 	kubeCache := k8s.NewCache(kube, cfg.Namespace, 10*time.Minute)
+
+	strategy, err := placement.New(cfg.PlacementStrategy)
+	if err != nil {
+		slog.Error("invalid placement strategy", slog.Any("error", err))
+		os.Exit(1)
+	}
+	gpuRecords := repository.NewGPUs(pool, cfg.GPUSlots)
+	allocator := gpu.NewAllocator(gpuRecords, kubeCache.Pods(), kubeCache.Nodes(), strategy, cfg.ReservationTTL)
+	// Резерв снимается, как только его под появился в кэше.
+	if err := kubeCache.OnPod(cache.ResourceEventHandlerFuncs{
+		AddFunc:    func(obj any) { observePod(allocator, obj) },
+		UpdateFunc: func(_, obj any) { observePod(allocator, obj) },
+	}); err != nil {
+		slog.Error("failed to subscribe to pod events", slog.Any("error", err))
+		os.Exit(1)
+	}
+
 	if err := kubeCache.Start(ctx); err != nil {
 		slog.Error("failed to start kubernetes cache", slog.Any("error", err))
 		os.Exit(1)
@@ -85,5 +106,11 @@ func main() {
 	if err := http.ListenAndServe(":8080", http.NewServeMux()); err != nil {
 		slog.Error("manager startup failed", slog.Any("error", err))
 		os.Exit(1)
+	}
+}
+
+func observePod(a *gpu.Allocator, obj any) {
+	if p, ok := obj.(*corev1.Pod); ok {
+		a.ObservePod(p)
 	}
 }

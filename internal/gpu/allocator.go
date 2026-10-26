@@ -1,0 +1,215 @@
+package gpu
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sort"
+	"sync"
+	"time"
+
+	"aura-mngr/internal/k8s"
+	"aura-mngr/internal/k8s/podspec"
+	"aura-mngr/pkg/placement"
+
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	corelisters "k8s.io/client-go/listers/core/v1"
+)
+
+// ErrNodeNotReady — указанная нода есть, но не готова принимать нагрузку.
+var ErrNodeNotReady = errors.New("node is not ready")
+
+// Records — учёт карт (таблица gpus).
+type Records interface {
+	List(ctx context.Context) ([]Record, error)
+}
+
+// Reservation — слот карты, занятый до появления пода нагрузки.
+type Reservation struct {
+	Workload placement.Workload
+	Node     string
+	GPUUUID  string
+	GPUIndex int
+	Expires  time.Time
+}
+
+// Allocator выбирает карту для новой нагрузки и резервирует на ней слот.
+// Занятость считается заново при каждом выборе: из подов AURA в кэше
+// informer плюс резервы, ещё не ставшие подами. Поэтому учёт переживает
+// перезапуск менеджера: после него резервов нет, а поды на месте.
+type Allocator struct {
+	records  Records
+	pods     corelisters.PodLister
+	nodes    corelisters.NodeLister
+	strategy placement.Strategy
+	ttl      time.Duration
+	now      func() time.Time
+
+	mu       sync.Mutex
+	reserved map[string]Reservation // по ID нагрузки
+}
+
+func NewAllocator(records Records, pods corelisters.PodLister, nodes corelisters.NodeLister, strategy placement.Strategy, ttl time.Duration) *Allocator {
+	return &Allocator{
+		records:  records,
+		pods:     pods,
+		nodes:    nodes,
+		strategy: strategy,
+		ttl:      ttl,
+		now:      time.Now,
+		reserved: map[string]Reservation{},
+	}
+}
+
+// Reserve выбирает карту по режиму размещения и стратегии и занимает на ней
+// слот для нагрузки w. Выбор и резерв выполняются под одним мьютексом, поэтому
+// параллельные запросы не занимают один слот дважды.
+func (a *Allocator) Reserve(ctx context.Context, req placement.Request, w placement.Workload) (Reservation, placement.Decision, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	if _, dup := a.reserved[w.ID]; dup {
+		return Reservation{}, placement.Decision{}, fmt.Errorf("workload %s already has a reservation", w.ID)
+	}
+	gpus, notReady, err := a.state(ctx)
+	if err != nil {
+		return Reservation{}, placement.Decision{}, err
+	}
+	if req.Node != "" && notReady[req.Node] {
+		return Reservation{}, placement.Decision{}, fmt.Errorf("%w: %s", ErrNodeNotReady, req.Node)
+	}
+	d, err := placement.Place(gpus, req, a.strategy)
+	if err != nil {
+		return Reservation{}, placement.Decision{}, err
+	}
+	r := Reservation{
+		Workload: w,
+		Node:     d.GPU.Node,
+		GPUUUID:  d.GPU.UUID,
+		GPUIndex: d.GPU.Index,
+		Expires:  a.now().Add(a.ttl),
+	}
+	a.reserved[w.ID] = r
+	return r, d, nil
+}
+
+// Release снимает резерв нагрузки, если он есть: под не создан или уже
+// появился в кэше.
+func (a *Allocator) Release(id string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.reserved, id)
+}
+
+// ObservePod снимает резерв, ставший подом. Вызывается из обработчика
+// событий informer подов.
+func (a *Allocator) ObservePod(p *corev1.Pod) {
+	id := p.Labels[podspec.LabelID]
+	if id == "" || p.Annotations[podspec.AnnotationGPUUUID] == "" {
+		return
+	}
+	a.Release(id)
+}
+
+// State — карты, доступные для размещения, с текущей занятостью.
+func (a *Allocator) State(ctx context.Context) ([]placement.GPU, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	gpus, _, err := a.state(ctx)
+	return gpus, err
+}
+
+// state собирает занятость карт. Вызывается под a.mu.
+func (a *Allocator) state(ctx context.Context) ([]placement.GPU, map[string]bool, error) {
+	records, err := a.records.List(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to list gpus: %w", err)
+	}
+	nodes, err := a.nodes.List(labels.Everything())
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to list nodes: %w", err)
+	}
+	ready := map[string]bool{}
+	notReady := map[string]bool{}
+	for _, n := range nodes {
+		if k8s.NodeReady(n) {
+			ready[n.Name] = true
+		} else {
+			notReady[n.Name] = true
+		}
+	}
+
+	byUUID := map[string]*placement.GPU{}
+	var order []string
+	for _, r := range records {
+		// Карта участвует в размещении, только если она найдена последним
+		// обнаружением и её нода есть в кластере и готова.
+		if r.State != StateActive || !ready[r.Node] {
+			continue
+		}
+		byUUID[r.UUID] = &placement.GPU{
+			Node: r.Node, Index: r.Index, UUID: r.UUID, Name: r.Name,
+			MemoryTotalMB: r.MemoryTotalMB, Slots: r.Slots,
+		}
+		order = append(order, r.UUID)
+	}
+
+	pods, err := a.pods.List(labels.Everything())
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to list pods: %w", err)
+	}
+	seen := map[string]bool{}
+	for _, p := range pods {
+		uuid := p.Annotations[podspec.AnnotationGPUUUID]
+		if uuid == "" || p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
+			continue
+		}
+		w := workloadOf(p)
+		seen[w.ID] = true
+		if g, ok := byUUID[uuid]; ok {
+			g.Workloads = append(g.Workloads, w)
+		}
+	}
+
+	now := a.now()
+	for id, r := range a.reserved {
+		if !now.Before(r.Expires) {
+			slog.Warn("gpu reservation expired without a pod",
+				slog.String("workload_id", id), slog.String("gpu_uuid", r.GPUUUID))
+			delete(a.reserved, id)
+			continue
+		}
+		// Под уже есть, а событие informer ещё не обработано: слот
+		// считается по поду, резерв больше не нужен.
+		if seen[id] {
+			delete(a.reserved, id)
+			continue
+		}
+		if g, ok := byUUID[r.GPUUUID]; ok {
+			g.Workloads = append(g.Workloads, r.Workload)
+		}
+	}
+
+	gpus := make([]placement.GPU, 0, len(order))
+	for _, uuid := range order {
+		g := byUUID[uuid]
+		sort.Slice(g.Workloads, func(i, j int) bool { return g.Workloads[i].ID < g.Workloads[j].ID })
+		gpus = append(gpus, *g)
+	}
+	return gpus, notReady, nil
+}
+
+func workloadOf(p *corev1.Pod) placement.Workload {
+	id := p.Labels[podspec.LabelID]
+	if id == "" {
+		id = p.Namespace + "/" + p.Name
+	}
+	return placement.Workload{
+		Kind:  p.Labels[podspec.LabelKind],
+		ID:    id,
+		Name:  p.Labels[podspec.LabelName],
+		Class: p.Labels[podspec.LabelClass],
+	}
+}

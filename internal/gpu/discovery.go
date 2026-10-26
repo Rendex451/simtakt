@@ -158,3 +158,21 @@ func (d *Discoverer) deletePod(ctx context.Context, name string) error {
 	}
 	return nil
 }
+
+// Состояния карты в учёте.
+const (
+	StateActive  = "active"
+	StateMissing = "missing"
+)
+
+// Record — карта в учёте (таблица gpus).
+type Record struct {
+	UUID          string
+	Node          string
+	Index         int
+	Name          string
+	MemoryTotalMB int
+	Slots         int
+	State         string
+	DiscoveredAt  time.Time
+}

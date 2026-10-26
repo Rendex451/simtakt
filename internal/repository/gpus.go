@@ -3,31 +3,12 @@ package repository
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"aura-mngr/internal/gpu"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
-
-// Состояния карты в учёте.
-const (
-	GPUActive  = "active"
-	GPUMissing = "missing"
-)
-
-// GPU — строка таблицы gpus.
-type GPU struct {
-	UUID          string
-	Node          string
-	Index         int
-	Name          string
-	MemoryTotalMB int
-	Slots         int
-	State         string
-	DiscoveredAt  time.Time
-}
 
 // GPUs — учёт карт в PostgreSQL.
 type GPUs struct {
@@ -48,7 +29,7 @@ func (r *GPUs) ReplaceNode(ctx context.Context, node string, cards []gpu.Card) e
 	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		// Сначала все карты ноды — в missing: индекс уникален среди активных
 		// карт, и новая карта может занять индекс пропавшей.
-		if _, err := tx.Exec(ctx, `UPDATE gpus SET state = $2 WHERE node = $1 AND state = $3`, node, GPUMissing, GPUActive); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE gpus SET state = $2 WHERE node = $1 AND state = $3`, node, gpu.StateMissing, gpu.StateActive); err != nil {
 			return fmt.Errorf("failed to mark gpus of %s missing: %w", node, err)
 		}
 		for _, c := range cards {
@@ -59,7 +40,7 @@ func (r *GPUs) ReplaceNode(ctx context.Context, node string, cards []gpu.Card) e
 					node = EXCLUDED.node, index = EXCLUDED.index, name = EXCLUDED.name,
 					memory_total_mb = EXCLUDED.memory_total_mb, state = EXCLUDED.state,
 					discovered_at = EXCLUDED.discovered_at`,
-				c.UUID, node, c.Index, c.Name, c.MemoryTotalMB, r.defaultSlots, GPUActive); err != nil {
+				c.UUID, node, c.Index, c.Name, c.MemoryTotalMB, r.defaultSlots, gpu.StateActive); err != nil {
 				return fmt.Errorf("failed to save gpu %s of %s: %w", c.UUID, node, err)
 			}
 		}
@@ -68,15 +49,15 @@ func (r *GPUs) ReplaceNode(ctx context.Context, node string, cards []gpu.Card) e
 }
 
 // List возвращает все карты, по нодам и индексам.
-func (r *GPUs) List(ctx context.Context) ([]GPU, error) {
+func (r *GPUs) List(ctx context.Context) ([]gpu.Record, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT uuid, node, index, name, memory_total_mb, slots, state, discovered_at
 		FROM gpus ORDER BY node, index, state`)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list gpus: %w", err)
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (GPU, error) {
-		var g GPU
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (gpu.Record, error) {
+		var g gpu.Record
 		err := row.Scan(&g.UUID, &g.Node, &g.Index, &g.Name, &g.MemoryTotalMB, &g.Slots, &g.State, &g.DiscoveredAt)
 		return g, err
 	})

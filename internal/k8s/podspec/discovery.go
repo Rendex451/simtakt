@@ -9,17 +9,6 @@ import (
 	"k8s.io/utils/ptr"
 )
 
-// Метки и аннотации подов AURA (data-model.md).
-const (
-	LabelManagedBy = "app.kubernetes.io/managed-by"
-	ManagedByAURA  = "aura"
-	LabelKind      = "aura.dev/kind"
-
-	KindGPUDiscovery = "gpu-discovery"
-
-	RuntimeClassNVIDIA = "nvidia"
-)
-
 // DiscoveryContainer — имя контейнера пода обнаружения; из него читается лог.
 const DiscoveryContainer = "smi"
 
