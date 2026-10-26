@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"aura-mngr/internal/k8s/podspec"
+
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -17,15 +19,11 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 )
 
-// Метки, по которым менеджер узнаёт свои поды и GPU-ноды (data-model.md).
-const (
-	LabelManagedBy = "app.kubernetes.io/managed-by"
-	ManagedByAURA  = "aura"
-	LabelGPUNode   = "aura.dev/gpu"
-)
+// LabelGPUNode — метка GPU-нод, её ставит установка агента k3s.
+const LabelGPUNode = "aura.dev/gpu"
 
 var (
-	managedPods = labels.Set{LabelManagedBy: ManagedByAURA}.AsSelector()
+	managedPods = labels.Set{podspec.LabelManagedBy: podspec.ManagedByAURA}.AsSelector()
 	gpuNodes    = labels.Set{LabelGPUNode: "true"}.AsSelector()
 )
 

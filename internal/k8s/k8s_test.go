@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"aura-mngr/internal/k8s/podspec"
+
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -21,7 +23,7 @@ func node(name string, lbls map[string]string) *corev1.Node {
 	return &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: lbls}}
 }
 
-var aura = map[string]string{LabelManagedBy: ManagedByAURA}
+var aura = map[string]string{podspec.LabelManagedBy: podspec.ManagedByAURA}
 
 func names[T metav1.Object](objs []T) map[string]bool {
 	m := map[string]bool{}
