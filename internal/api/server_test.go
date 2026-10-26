@@ -64,6 +64,21 @@ func TestHealthz(t *testing.T) {
 	}
 }
 
+func TestWebUI(t *testing.T) {
+	s := newTestServer(t)
+	for path, want := range map[string]int{"/": http.StatusFound, "/ui": http.StatusMovedPermanently, "/ui/": http.StatusOK} {
+		req := httptest.NewRequest("GET", path, nil)
+		rec := httptest.NewRecorder()
+		s.h.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("GET %s = %d, want %d", path, rec.Code, want)
+		}
+		if path == "/ui/" && !strings.Contains(rec.Body.String(), "resetStream") {
+			t.Error("/ui/ does not serve the web interface")
+		}
+	}
+}
+
 func TestLogin(t *testing.T) {
 	s := newTestServer(t)
 	tests := []struct {

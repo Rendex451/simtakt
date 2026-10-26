@@ -58,7 +58,7 @@ scripts/
   test_scene_server.py
 Dockerfile                 # образ менеджера; собирается на ноде, импортируется в containerd k3s
 web/
-  index.html               # из v1, адрес стрима = IP пода
+  index.html               # из v1, адрес стрима = IP пода; встроен в бинарник (web.go), отдаётся по /ui/
 deploy/
   k3s/                     # скрипты установки из прототипа (preflight, server, agent)
   k8s/                     # kustomize: namespace, rbac, manager, postgres, seaweedfs, configmaps

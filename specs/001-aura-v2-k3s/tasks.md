@@ -47,7 +47,7 @@
 - [x] **T033** Прокси `scene/load`, `scene/reset`, `script/exec`, `stream/reset` по IP пода; логи из `pods/log`; `health`.
 - [x] **T034** [P] `scripts/scene_server.py`: эндпоинты `/stream/status` и `/stream/reset` из прототипа + тесты на заглушках; ConfigMap генерируется kustomize.
 - [x] **T035** Хендлеры `/instances` по `contracts/api.md`, права и окружения как в v1.
-- [ ] **T036** [P] `web/index.html`: адрес стрима — IP пода, выбор ноды и карты, кнопка сброса стрима.
+- [x] **T036** [P] `web/index.html`: адрес стрима — IP пода, выбор ноды и карты, кнопка сброса стрима.
 
 **Контрольная точка:** сценарии истории 1 и SC-001 для инстансов проходят на стенде.
 
@@ -55,7 +55,7 @@
 
 - [ ] **T040** [P] Скрипт `fetch` для init-контейнера (`chown` кэша шейдеров, ассеты под `flock`, снапшот) и его тест в контейнере rclone.
 - [ ] **T041** `service/asset`: `GET /assets`, `POST /assets/uploads` (presigned PUT).
-- [ ] **T042** `service/snapshot` поверх S3 и PostgreSQL: создание (экспорт → `config.json` и `rclone copy` через `pods/exec` в контейнер `sync`), список, получение, удаление; проверка совместимости из v1.
+- [ ] **T042** `service/snapshot` поверх S3 и PostgreSQL: создание (экспорт → `config.json` и `rclone copy` через `pods/exec` в контейнер `sync`), список, получение, удаление; проверка совместимости из v1; вкладка и кнопка снапшотов в `web/index.html` (`FEATURES.snapshots`).
 - [ ] **T043** Создание инстанса из снапшота на любой ноде (init `fetch` + `--/aura/snapshotId`).
 - [ ] **T044** Разовый скрипт миграции снапшотов и пользователей из v1.
 - [ ] **T045** Ассеты NVIDIA в S3 (FR-046): скрипт копирования выбранных префиксов `Assets/Isaac/5.1` в `assets/nvidia/isaac/5.1/` с машины с доступом к облаку NVIDIA; проверка на стенде, что сессия и обучение Cartpole берут ассеты из кэша ноды, включая способ передать корень ассетов коду обучения.
@@ -67,7 +67,7 @@
 - [ ] **T050** [P] `podspec.TrainingJob` по `contracts/workloads.md`; `scripts/python` (exec-обёртка); тесты.
 - [ ] **T051** [P] Вычисление статуса обучения из Job и пода, включая код 75 и `OOMKilled`; тесты.
 - [ ] **T052** `GET /code/{sha256}`; приём архива в `POST /jobs` (multipart, лимит 100 МБ, sha256, пропуск загрузки при наличии).
-- [ ] **T053** `service/job`: create, list, get, logs (`follow`), stop (удаление пода с grace), delete; запись в `jobs` и фиксация кода выхода.
+- [ ] **T053** `service/job`: create, list, get, logs (`follow`), stop (удаление пода с grace), delete; запись в `jobs` и фиксация кода выхода; вкладка обучения в `web/index.html` (`FEATURES.jobs`).
 - [ ] **T054** `GET /jobs/{id}/files` — presigned-ссылки на `runs/<id>/`.
 - [ ] **T055** `resume_from`: скачивание выхода прошлого запуска в `/resume`.
 

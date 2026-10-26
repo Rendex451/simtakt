@@ -1,0 +1,1197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Isaac Sim Manager</title>
+<style>
+:root{
+  --font-sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --color-text-primary:#1a1a19;
+  --color-text-secondary:#6b6b68;
+  --color-text-tertiary:#9a9a97;
+  --color-text-info:#185fa5;
+  --color-text-success:#3b6d11;
+  --color-text-danger:#a32d2d;
+  --color-background-canvas:#f5f4f2;
+  --color-background-primary:#ffffff;
+  --color-background-secondary:#f5f4f2;
+  --color-background-info:#e6f1fb;
+  --color-background-danger:#fceceb;
+  --color-border-secondary:#d9d7d2;
+  --color-border-tertiary:#e8e6e1;
+  --color-border-danger:#e6b8b3;
+  --border-radius-md:6px;
+  --border-radius-lg:10px;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --color-text-primary:#eceae6;
+    --color-text-secondary:#a3a09a;
+    --color-text-tertiary:#75726c;
+    --color-text-info:#6fb0ee;
+    --color-text-success:#9ccd5f;
+    --color-text-danger:#e88a86;
+    --color-background-canvas:#1a1917;
+    --color-background-primary:#232220;
+    --color-background-secondary:#2b2a27;
+    --color-background-info:#1d2b3a;
+    --color-background-danger:#3a2523;
+    --color-border-secondary:#3d3b37;
+    --color-border-tertiary:#34322e;
+    --color-border-danger:#5c3a37;
+  }
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary);background:var(--color-background-canvas);line-height:1.45}
+.wrap{max-width:880px;margin:0 auto;padding:1.5rem 1.25rem 4rem}
+.ic{vertical-align:-2px;flex:none}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* header */
+.hdr{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:.25rem 0 1.25rem;flex-wrap:wrap}
+.hdr-title{font-size:18px;font-weight:600;display:flex;align-items:center;gap:8px}
+.hdr-right{display:flex;align-items:center;gap:14px;font-size:12px;color:var(--color-text-secondary)}
+.conn{display:flex;align-items:center;gap:6px}
+.dot{width:8px;height:8px;border-radius:50%;background:#1D9E75;display:inline-block}
+.dot.off{background:#E24B4A}
+.who{display:flex;align-items:center;gap:6px}
+.who b{color:var(--color-text-primary);font-weight:500}
+
+/* tabs */
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--color-border-tertiary);margin-bottom:1.25rem}
+.tab{padding:8px 16px;font-size:14px;cursor:pointer;border:none;background:none;color:var(--color-text-secondary);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab.active{color:var(--color-text-primary);border-bottom-color:var(--color-text-primary);font-weight:500}
+.panel{display:none}.panel.active{display:block}
+
+.section-hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:12px}
+.section-title{font-size:13px;font-weight:600;color:var(--color-text-secondary);text-transform:uppercase;letter-spacing:.04em}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:var(--border-radius-md);border:1px solid var(--color-border-secondary);background:var(--color-background-primary);font-size:13px;cursor:pointer;color:var(--color-text-primary);transition:background .12s,opacity .12s;font-family:inherit}
+.btn:hover{background:var(--color-background-secondary)}
+.btn:active{transform:scale(.98)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn-primary{background:var(--color-text-primary);color:var(--color-background-primary);border-color:var(--color-text-primary)}
+.btn-primary:hover{opacity:.88;background:var(--color-text-primary)}
+.btn-sm{padding:4px 9px;font-size:12px}
+.btn-danger{border-color:var(--color-border-danger);color:var(--color-text-danger)}
+.btn-danger:hover{background:var(--color-background-danger)}
+
+/* node group */
+.node-group{margin-bottom:22px}
+.node-head{display:flex;align-items:center;gap:10px;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid var(--color-border-tertiary)}
+.node-head .n-name{font-size:14px;font-weight:600;display:flex;align-items:center;gap:7px}
+.node-head .n-meta{font-size:12px;color:var(--color-text-secondary);font-family:var(--font-mono)}
+.node-status{font-size:11px;padding:2px 8px;border-radius:20px;font-weight:500}
+.node-status.online{background:#EAF3DE;color:#3B6D11}
+.node-status.offline{background:#FCEBEB;color:#A32D2D}
+.gpu-bar{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}
+.gpu-chip{font-size:11px;padding:3px 8px;border-radius:20px;background:var(--color-background-secondary);color:var(--color-text-secondary);border:1px solid var(--color-border-tertiary)}
+.gpu-chip.used{background:#E6F1FB;color:#185FA5;border-color:#B5D4F4}
+
+/* cards */
+.card{background:var(--color-background-primary);border:1px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);padding:1rem 1.25rem;margin-bottom:10px}
+.card-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.inst-name{font-size:15px;font-weight:500;word-break:break-all}
+.badges{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.badge{font-size:11px;padding:3px 8px;border-radius:20px;font-weight:500}
+.badge-dev{background:#E1F5EE;color:#0F6E56}
+.badge-prod{background:#FAECE7;color:#993C1D}
+.badge-ok{background:#EAF3DE;color:#3B6D11}
+.badge-starting{background:#FAEEDA;color:#854F0B}
+.badge-error{background:#FCEBEB;color:#A32D2D}
+.badge-stopped{background:var(--color-background-secondary);color:var(--color-text-secondary)}
+.badge-gpu{background:var(--color-background-info);color:var(--color-text-info)}
+.meta{font-size:12px;color:var(--color-text-secondary);display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px}
+.meta .lnk{color:var(--color-text-info);cursor:pointer;text-decoration:none;font-family:var(--font-mono)}
+.meta .lnk:hover{text-decoration:underline}
+.meta .mono{font-family:var(--font-mono)}
+.actions{display:flex;gap:6px;flex-wrap:wrap}
+.pulse{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.pulse.ok{background:#1D9E75}
+.pulse.starting{background:#EF9F27}
+.pulse.error{background:#E24B4A}
+.pulse.stopped{background:var(--color-text-tertiary)}
+
+/* forms */
+.create-form{background:var(--color-background-secondary);border-radius:var(--border-radius-lg);padding:1.25rem;margin-bottom:16px;border:1px solid var(--color-border-tertiary)}
+.form-title{font-size:14px;font-weight:500;margin-bottom:12px}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.form-field label{display:block;font-size:12px;color:var(--color-text-secondary);margin-bottom:4px}
+.form-field input,.form-field select,.form-field textarea{width:100%;padding:7px 10px;font-size:13px;border:1px solid var(--color-border-secondary);border-radius:var(--border-radius-md);background:var(--color-background-primary);color:var(--color-text-primary);font-family:inherit}
+.form-end{display:flex;justify-content:flex-end;gap:8px;align-items:center}
+.form-field.full{grid-column:1/-1}
+.form-field textarea{resize:vertical;min-height:56px;font-family:var(--font-mono);font-size:12px}
+.form-field .hint{font-size:11px;color:var(--color-text-tertiary);margin-top:3px}
+.form-field input:disabled,.form-field select:disabled{opacity:.6}
+.filters{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px;font-size:12px;color:var(--color-text-secondary)}
+.filters select{padding:4px 8px;font-size:12px;border:1px solid var(--color-border-secondary);border-radius:var(--border-radius-md);background:var(--color-background-primary);color:var(--color-text-primary);font-family:inherit}
+
+/* snapshots */
+.snap-card{background:var(--color-background-primary);border:1px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);padding:.875rem 1.25rem;margin-bottom:10px}
+.snap-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.snap-name{font-size:14px;font-weight:500;display:flex;align-items:center;gap:6px}
+.snap-meta{font-size:12px;color:var(--color-text-secondary)}
+
+.empty{text-align:center;padding:2rem;color:var(--color-text-tertiary);font-size:13px}
+.empty .ic{display:block;margin:0 auto 8px}
+
+/* modal */
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,0.4);display:none;align-items:center;justify-content:center;padding:1rem;z-index:50}
+.modal-bg.open{display:flex}
+.modal{background:var(--color-background-primary);border-radius:var(--border-radius-lg);padding:1.5rem;width:100%;max-width:440px;border:1px solid var(--color-border-secondary);max-height:88vh;overflow:auto}
+.modal.wide{max-width:720px}
+.modal-title{font-size:16px;font-weight:500;margin-bottom:1rem;display:flex;align-items:center;gap:8px}
+.modal-field{margin-bottom:12px}
+.modal-field label{display:block;font-size:12px;color:var(--color-text-secondary);margin-bottom:4px}
+.modal-field input,.modal-field textarea,.modal-field select{width:100%;padding:7px 10px;font-size:13px;border:1px solid var(--color-border-secondary);border-radius:var(--border-radius-md);background:var(--color-background-primary);color:var(--color-text-primary);font-family:inherit}
+.modal-field textarea{resize:vertical;min-height:60px}
+.modal-note{font-size:12px;color:var(--color-text-secondary);margin-bottom:12px;background:var(--color-background-secondary);padding:8px 10px;border-radius:var(--border-radius-md)}
+.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:1rem}
+.logbox{font-family:var(--font-mono);font-size:12px;background:#14130f;color:#d6d3cb;border-radius:var(--border-radius-md);padding:12px;white-space:pre-wrap;word-break:break-word;max-height:60vh;overflow:auto;line-height:1.5}
+.chk{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--color-text-secondary);cursor:pointer}
+.chk input{width:auto}
+
+/* login */
+.login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:1rem}
+.login-card{background:var(--color-background-primary);border:1px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);padding:2rem;width:100%;max-width:360px}
+.login-card h1{font-size:18px;font-weight:600;margin-bottom:.35rem;display:flex;align-items:center;gap:8px}
+.login-card p{font-size:12px;color:var(--color-text-secondary);margin-bottom:1.25rem}
+.login-field{margin-bottom:12px}
+.login-field label{display:block;font-size:12px;color:var(--color-text-secondary);margin-bottom:4px}
+.login-field input{width:100%;padding:9px 11px;font-size:14px;border:1px solid var(--color-border-secondary);border-radius:var(--border-radius-md);background:var(--color-background-primary);color:var(--color-text-primary);font-family:inherit}
+.login-err{font-size:12px;color:var(--color-text-danger);margin-top:8px;min-height:16px}
+.adv-toggle{font-size:12px;color:var(--color-text-info);cursor:pointer;margin-top:6px;display:inline-block}
+
+/* toast */
+#toasts{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;z-index:100;align-items:center}
+.toast{background:var(--color-text-primary);color:var(--color-background-primary);font-size:13px;padding:9px 16px;border-radius:var(--border-radius-md);box-shadow:0 4px 16px rgba(0,0,0,.2);max-width:90vw}
+.toast.err{background:var(--color-text-danger)}
+.spin{width:14px;height:14px;border:2px solid var(--color-border-secondary);border-top-color:var(--color-text-primary);border-radius:50%;display:inline-block;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="login-view" class="login-wrap">
+  <div class="login-card">
+    <h1><span id="login-icon"></span>Isaac Sim Manager</h1>
+    <p>Sign in with your manager credentials.</p>
+    <form id="login-form" onsubmit="doLogin(event)">
+      <div class="login-field"><label>Username</label><input type="text" id="login-user" autocomplete="username" value="admin" autofocus/></div>
+      <div class="login-field"><label>Password</label><input type="password" id="login-pass" autocomplete="current-password"/></div>
+      <div id="adv-box" style="display:none">
+        <div class="login-field"><label>API base URL (leave empty if served by the manager)</label><input type="text" id="login-api" placeholder="http://10.8.0.8:8080"/></div>
+      </div>
+      <span class="adv-toggle" onclick="toggleAdv()">Advanced</span>
+      <div style="margin-top:14px"><button type="submit" class="btn btn-primary" style="width:100%;justify-content:center" id="login-btn">Sign in</button></div>
+      <div class="login-err" id="login-err"></div>
+    </form>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="app-view" class="wrap" style="display:none">
+  <div class="hdr">
+    <span class="hdr-title"><span id="hdr-icon"></span>Isaac Sim Manager</span>
+    <div class="hdr-right">
+      <span class="conn"><span class="dot" id="conn-dot"></span><span id="conn-host">API</span></span>
+      <span class="who"><b id="who-name"></b><span id="who-role"></span></span>
+      <button class="btn btn-sm" onclick="logout()" title="Sign out"><span id="logout-icon"></span></button>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" id="tab-instances" onclick="switchTab('instances')">Instances</button>
+    <button class="tab" id="tab-jobs" onclick="switchTab('jobs')">Jobs</button>
+    <button class="tab" id="tab-snapshots" onclick="switchTab('snapshots')">Snapshots</button>
+    <button class="tab" id="tab-users" onclick="switchTab('users')" style="display:none">Users</button>
+  </div>
+
+  <!-- INSTANCES -->
+  <div id="panel-instances" class="panel active">
+    <div class="section-hdr">
+      <span class="section-title">Instances across nodes</span>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="btn btn-sm" onclick="refreshAll()" title="Refresh"><span id="refresh-icon"></span></button>
+        <button class="btn btn-primary btn-sm" onclick="toggleCreate()"><span id="plus-icon"></span>New instance</button>
+      </div>
+    </div>
+
+    <div id="create-form" class="create-form" style="display:none">
+      <div class="form-title">Create instance</div>
+      <div class="form-grid">
+        <div class="form-field"><label>Name</label><input type="text" id="f-name" placeholder="e.g. alice"/></div>
+        <div class="form-field"><label>Environment</label><select id="f-env"></select></div>
+        <div class="form-field"><label>Node (machine)</label><select id="f-node" onchange="onNodeChange('f')"></select></div>
+        <div class="form-field"><label>GPU</label><select id="f-gpu"></select></div>
+        <div class="form-field"><label>Assets (prefixes, comma-separated)</label><input type="text" id="f-assets" placeholder="e.g. g1_29dof/, warehouse/"/></div>
+        <div class="form-field"><label>Restart</label><select id="f-restart"><option value="on-failure">on failure</option><option value="always">always</option></select></div>
+      </div>
+      <div class="form-end">
+        <span id="create-status" style="font-size:12px;color:var(--color-text-secondary);margin-right:auto"></span>
+        <button class="btn btn-sm" onclick="toggleCreate()">Cancel</button>
+        <button class="btn btn-primary btn-sm" id="create-btn" onclick="createInstance()"><span id="play-icon"></span>Launch</button>
+      </div>
+    </div>
+
+    <div id="instances-list"></div>
+  </div>
+
+  <!-- JOBS -->
+  <div id="panel-jobs" class="panel">
+    <div class="section-hdr">
+      <span class="section-title">Jobs across nodes</span>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="btn btn-sm" onclick="loadJobs()" title="Refresh"><span id="refresh-icon4"></span></button>
+        <button class="btn btn-primary btn-sm" onclick="toggleJobForm()"><span id="plus-icon2"></span>New job</button>
+      </div>
+    </div>
+
+    <div id="job-form" class="create-form" style="display:none">
+      <div class="form-title" id="job-form-title">Create job</div>
+      <div class="form-grid">
+        <div class="form-field"><label>Name</label><input type="text" id="j-name" placeholder="e.g. cartpole"/></div>
+        <div class="form-field"><label>Code path on the node</label><input type="text" id="j-code" placeholder="/data/aura/code/cartpole"/></div>
+        <div class="form-field full"><label>Command</label><input type="text" id="j-cmd" placeholder="bash /workspace/code/run.sh" style="font-family:var(--font-mono)"/>
+          <div class="hint">Complete command line, no shell. Quote arguments with spaces: "a b".</div></div>
+        <div class="form-field full"><label>Environment (optional)</label><textarea id="j-env" placeholder="MAX_ITERATIONS=100&#10;NUM_ENVS=1024"></textarea>
+          <div class="hint">One KEY=VALUE per line. AURA_* and NVIDIA_VISIBLE_DEVICES are set by the manager.</div></div>
+        <div class="form-field"><label>Node (machine)</label><select id="j-node" onchange="onNodeChange('j')"></select></div>
+        <div class="form-field"><label>GPU</label><select id="j-gpu"></select></div>
+        <div class="form-field"><label>Resume from job (optional)</label><select id="j-resume" onchange="onJobPinChange()"></select></div>
+        <div class="form-field"><label>Snapshot (optional)</label><select id="j-snap" onchange="onJobPinChange()"></select></div>
+        <div class="form-field"><label>Working directory (optional)</label><input type="text" id="j-workdir" placeholder="/workspace/code"/></div>
+        <div class="form-field" id="j-image-field"><label>Image (admin, optional)</label><input type="text" id="j-image" placeholder="default job image"/></div>
+      </div>
+      <div class="form-end">
+        <span id="job-status" style="font-size:12px;color:var(--color-text-secondary);margin-right:auto"></span>
+        <button class="btn btn-sm" onclick="toggleJobForm()">Cancel</button>
+        <button class="btn btn-primary btn-sm" id="job-create-btn" onclick="createJob()"><span id="play-icon2"></span>Launch</button>
+      </div>
+    </div>
+
+    <div class="filters">
+      <label>Status <select id="jf-status" onchange="renderJobs()">
+        <option value="">all</option><option value="active">active</option>
+        <option value="creating">creating</option><option value="running">running</option>
+        <option value="succeeded">succeeded</option><option value="checkpointed">checkpointed</option>
+        <option value="stopped">stopped</option><option value="failed">failed</option>
+      </select></label>
+      <label class="chk"><input type="checkbox" id="jf-mine" onchange="renderJobs()"/>Only mine</label>
+    </div>
+
+    <div id="jobs-list"></div>
+  </div>
+
+  <!-- SNAPSHOTS -->
+  <div id="panel-snapshots" class="panel">
+    <div class="section-hdr">
+      <span class="section-title">Saved snapshots</span>
+      <button class="btn btn-sm" onclick="loadSnapshots()" title="Refresh"><span id="refresh-icon2"></span></button>
+    </div>
+    <div id="snapshots-list"></div>
+  </div>
+
+  <!-- USERS -->
+  <div id="panel-users" class="panel">
+    <div class="section-hdr">
+      <span class="section-title">Users</span>
+      <button class="btn btn-sm" onclick="loadUsers()" title="Refresh"><span id="refresh-icon3"></span></button>
+    </div>
+    <div id="users-list"></div>
+
+    <div class="create-form" id="user-form">
+      <div class="form-title">Create user</div>
+      <div class="form-grid">
+        <div class="form-field"><label>Username</label><input type="text" id="u-user" placeholder="e.g. alice" autocomplete="off"/></div>
+        <div class="form-field"><label>Password</label><input type="password" id="u-pass" autocomplete="new-password"/></div>
+        <div class="form-field"><label>Role</label><select id="u-role">
+          <option value="developer">developer</option>
+          <option value="admin">admin</option>
+        </select></div>
+        <div class="form-field"><label>Environment</label><select id="u-env">
+          <option value="dev">dev</option>
+          <option value="prod">prod</option>
+        </select></div>
+      </div>
+      <div class="form-end">
+        <span id="u-status" style="font-size:12px;color:var(--color-text-secondary);margin-right:auto"></span>
+        <button class="btn btn-primary btn-sm" id="u-create-btn" onclick="createUser()"><span id="userplus-icon"></span>Create user</button>
+      </div>
+    </div>
+
+    <div class="create-form" id="pw-form">
+      <div class="form-title">Reset password</div>
+      <div class="form-grid">
+        <div class="form-field"><label>Username</label><input type="text" id="pw-user" placeholder="e.g. alice" autocomplete="off"/></div>
+        <div class="form-field"><label>New password</label><input type="password" id="pw-pass" autocomplete="new-password"/></div>
+      </div>
+      <div class="form-end">
+        <span id="pw-status" style="font-size:12px;color:var(--color-text-secondary);margin-right:auto"></span>
+        <button class="btn btn-primary btn-sm" id="pw-btn" onclick="updatePassword()"><span id="key-icon"></span>Set password</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODALS -->
+<div class="modal-bg" id="snap-modal">
+  <div class="modal">
+    <div class="modal-title"><span id="snap-icon"></span>Save snapshot</div>
+    <div class="modal-field"><label>Snapshot name</label><input type="text" id="snap-name" placeholder="e.g. warehouse-v2-stable"/></div>
+    <div class="modal-field"><label>Description (optional)</label><textarea id="snap-desc" placeholder="What's notable about this state?"></textarea></div>
+    <div class="modal-actions">
+      <button class="btn btn-sm" onclick="closeModal('snap-modal')">Cancel</button>
+      <button class="btn btn-primary btn-sm" id="snap-save-btn" onclick="confirmSnapshot()"><span id="save-icon"></span>Save</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="restore-modal">
+  <div class="modal">
+    <div class="modal-title"><span id="rocket-icon"></span>Launch from snapshot</div>
+    <div class="modal-note" id="restore-info"></div>
+    <div class="form-grid">
+      <div class="modal-field"><label>Node (machine)</label><select id="r-node"></select></div>
+      <div class="modal-field"><label>&nbsp;</label><div style="font-size:12px;color:var(--color-text-secondary);padding-top:8px">Name, env and GPU are restored from the snapshot.</div></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-sm" onclick="closeModal('restore-modal')">Cancel</button>
+      <button class="btn btn-primary btn-sm" id="restore-btn" onclick="confirmRestore()"><span id="rocket-icon2"></span>Launch</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="confirm-modal">
+  <div class="modal">
+    <div class="modal-title" id="confirm-title">Confirm</div>
+    <div id="confirm-body" style="font-size:13px;color:var(--color-text-secondary);margin-bottom:12px"></div>
+    <label class="chk" id="confirm-purge-wrap" style="display:none"><input type="checkbox" id="confirm-purge"/>Also purge shader cache (slower next start)</label>
+    <div class="modal-actions">
+      <button class="btn btn-sm" onclick="closeModal('confirm-modal')">Cancel</button>
+      <button class="btn btn-sm btn-danger" id="confirm-ok" onclick="confirmAction()">Delete</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="stop-modal">
+  <div class="modal">
+    <div class="modal-title"><span id="stop-icon"></span>Stop job</div>
+    <div class="modal-note" id="stop-info"></div>
+    <div class="modal-field"><label>Grace period, seconds (empty — server default)</label><input type="number" min="0" id="stop-grace" placeholder="120"/></div>
+    <div class="modal-actions">
+      <button class="btn btn-sm" onclick="closeModal('stop-modal')">Cancel</button>
+      <button class="btn btn-sm btn-danger" id="stop-btn" onclick="confirmStopJob()">Stop</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="logs-modal">
+  <div class="modal wide">
+    <div class="modal-title"><span id="logs-icon"></span>Logs — <span id="logs-name" style="font-family:var(--font-mono);font-size:13px"></span></div>
+    <div class="logbox" id="logs-box">Loading…</div>
+    <div class="modal-actions">
+      <button class="btn btn-sm" onclick="reloadLogs()">Refresh</button>
+      <button class="btn btn-sm" onclick="closeModal('logs-modal')">Close</button>
+    </div>
+  </div>
+</div>
+
+<div id="toasts"></div>
+
+<script>
+"use strict";
+/* ---------- icons (inline, dependency-free) ---------- */
+var P={
+  cpu:'<rect x="6" y="6" width="12" height="12" rx="1"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v2M15 2v2M9 20v2M15 20v2M2 9h2M2 15h2M20 9h2M20 15h2"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  camera:'<rect x="3" y="7" width="18" height="12" rx="2"/><circle cx="12" cy="13" r="3"/><path d="M8 7l1.5-2h5L16 7"/>',
+  refresh:'<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/>',
+  trash:'<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3"/>',
+  save:'<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3M8 21v-6h8v6"/>',
+  rocket:'<path d="M12 3c3 1.6 5 5 5 9l-1.7 3.5H8.7L7 12c0-4 2-7.4 5-9z"/><circle cx="12" cy="10" r="1.6"/><path d="M9 17l-2 4M15 17l2 4"/>',
+  broadcast:'<circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M6 6a9 9 0 0 0 0 12M18 6a9 9 0 0 1 0 12"/>',
+  link:'<path d="M9 15l6-6M8.5 8.5l-1 1a3.5 3.5 0 0 0 5 5l1-1M15.5 15.5l1-1a3.5 3.5 0 0 0-5-5l-1 1"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  calendar:'<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 9h16M8 3v4M16 3v4"/>',
+  check:'<path d="M5 12l5 5L20 7"/>',
+  server:'<rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+  logout:'<path d="M14 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2v-2"/><path d="M9 12h11M17 9l3 3-3 3"/>',
+  empty:'<circle cx="12" cy="12" r="9"/><path d="M9 15h6M9 10h.01M15 10h.01"/>',
+  logs:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/>',
+  userplus:'<circle cx="10" cy="8" r="3.5"/><path d="M4 20c0-3 2.5-5 6-5s6 2 6 5M19 8v6M16 11h6"/>',
+  key:'<circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L20 3M16 7l3 3M14 9l2 2"/>',
+  users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.3 2.7-5.5 6.5-5.5s6.5 2.2 6.5 5.5"/><path d="M16.5 5.4a3.5 3.5 0 0 1 0 5.2M18 14.8c2.1.6 3.5 2.4 3.5 4.7"/>',
+  stop:'<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
+  job:'<path d="M4 7h16v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M4 12h16"/>',
+  resume:'<path d="M5 12a7 7 0 1 0 2-5"/><path d="M5 4v4h4"/><path d="M11 9l4 3-4 3z"/>',
+  folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  cameraoff:'<path d="M3 3l18 18M21 15V7a2 2 0 0 0-2-2h-8M8 7l1-2h2"/><path d="M6.5 7H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h11"/>'
+};
+function ic(n,sz){
+  var s=sz||16;
+  var fill=(n==='play')?'currentColor':'none';
+  if(n==='play')return '<svg class="ic" width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5l12 7-12 7z"/></svg>';
+  return '<svg class="ic" width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="'+fill+'" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+(P[n]||'')+'</svg>';
+}
+
+/* ---------- state & api ---------- */
+var state={instances:[],nodes:[],snaps:[],users:[],jobs:[],role:null,tab:'instances'};
+// Разделы, для которых у менеджера есть API: снапшоты и обучение
+// показываются, только когда они включены.
+var FEATURES={snapshots:false,jobs:false};
+var poll=null;
+function base(){return localStorage.getItem('apiBase')||'';}
+function token(){return localStorage.getItem('token');}
+
+async function api(path,opts){
+  opts=opts||{};
+  var headers=opts.headers||{};
+  if(token())headers['Authorization']='Bearer '+token();
+  if(opts.body&&!headers['Content-Type'])headers['Content-Type']='application/json';
+  var ctrl,timer;
+  if(opts.timeout){ctrl=new AbortController();timer=setTimeout(function(){ctrl.abort();},opts.timeout);}
+  try{
+    var res=await fetch(base()+path,{method:opts.method||'GET',headers:headers,body:opts.body,signal:ctrl?ctrl.signal:undefined});
+    if(res.status===401){logout();throw new Error('Unauthorized');}
+    return res;
+  }finally{if(timer)clearTimeout(timer);}
+}
+async function errText(res){
+  try{var j=await res.json();return j.message||j.error||j.detail||('HTTP '+res.status);}
+  catch(e){try{var t=await res.text();return t||('HTTP '+res.status);}catch(e2){return 'HTTP '+res.status;}}
+}
+
+/* ---------- toast ---------- */
+function toast(msg,isErr){
+  var t=document.createElement('div');
+  t.className='toast'+(isErr?' err':'');
+  t.textContent=msg;
+  document.getElementById('toasts').appendChild(t);
+  setTimeout(function(){t.style.transition='opacity .3s';t.style.opacity='0';setTimeout(function(){t.remove();},300);},3200);
+}
+
+/* ---------- auth ---------- */
+function toggleAdv(){var b=document.getElementById('adv-box');b.style.display=b.style.display==='none'?'block':'none';}
+async function doLogin(ev){
+  ev.preventDefault();
+  var u=document.getElementById('login-user').value.trim();
+  var p=document.getElementById('login-pass').value;
+  var apiBase=document.getElementById('login-api').value.trim();
+  if(apiBase)localStorage.setItem('apiBase',apiBase);else localStorage.removeItem('apiBase');
+  var btn=document.getElementById('login-btn');var err=document.getElementById('login-err');
+  err.textContent='';btn.disabled=true;btn.textContent='Signing in…';
+  try{
+    var res=await fetch(base()+'/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u,password:p})});
+    if(!res.ok){err.textContent=(res.status===401?'Invalid username or password':await errText(res));return;}
+    var data=await res.json();
+    localStorage.setItem('token',data.token);
+    localStorage.setItem('username',data.username);
+    localStorage.setItem('role',data.role);
+    showApp();
+  }catch(e){err.textContent='Cannot reach the manager. Check the API URL.';}
+  finally{btn.disabled=false;btn.textContent='Sign in';}
+}
+function logout(){
+  if(poll){clearInterval(poll);poll=null;}
+  localStorage.removeItem('token');
+  document.getElementById('app-view').style.display='none';
+  document.getElementById('login-view').style.display='flex';
+}
+
+/* ---------- users (admin) ---------- */
+async function loadUsers(){
+  var el=document.getElementById('users-list');
+  el.innerHTML='<div class="empty"><span class="spin"></span> loading…</div>';
+  try{
+    var res=await api('/auth/users');
+    if(!res.ok){el.innerHTML='<div class="empty">'+ic('empty',24)+esc(await errText(res))+'</div>';return;}
+    var j=await res.json();
+    state.users=(j.users||[]).sort(function(a,b){return (a.created_at||0)-(b.created_at||0);});
+    renderUsers();
+  }catch(e){el.innerHTML='<div class="empty">'+ic('empty',24)+esc(e.message)+'</div>';}
+}
+
+function renderUsers(){
+  var el=document.getElementById('users-list');
+  if(!state.users.length){el.innerHTML='<div class="empty">'+ic('users',24)+'No users yet.</div>';return;}
+  var me=localStorage.getItem('username');
+  el.innerHTML=state.users.map(function(u,i){
+    return '<div class="snap-card"><div class="snap-row">'
+      +'<div style="flex:1;min-width:0">'
+      +'<div class="snap-name">'+ic('users',15)+esc(u.username)
+      +(u.username===me?'<span class="snap-meta">(you)</span>':'')+'</div>'
+      +'<div class="snap-meta" style="margin-top:4px">'+ic('calendar',12)+' created '+fmtTs(u.created_at)+'</div>'
+      +'</div>'
+      +'<div class="badges" style="margin-bottom:0">'
+      +'<span class="badge badge-'+(u.role==='admin'?'gpu':'stopped')+'">'+esc(u.role)+'</span>'
+      +'<span class="badge badge-'+(u.env==='prod'?'prod':'dev')+'">'+esc(u.env)+'</span>'
+      +'</div>'
+      // Встроенного admin удалить нельзя — API отвечает на это 403.
+      // В onclick уходит индекс: имя с апострофом порвало бы строку в атрибуте.
+      +(u.username==='admin'?'':'<div class="actions"><button class="btn btn-sm btn-danger" onclick="askDeleteUser('+i+')" title="Delete user">'+ic('trash',14)+'</button></div>')
+      +'</div></div>';
+  }).join('');
+}
+
+var pendingUserDelete=null;
+function askDeleteUser(i){
+  var u=state.users[i];
+  if(!u)return;
+  var username=u.username;
+  pendingUserDelete=username;
+  document.getElementById('confirm-title').textContent='Delete user';
+  document.getElementById('confirm-body').innerHTML='Delete user <b>'+esc(username)+'</b>? Their token keeps working until it expires.'
+    +(username===localStorage.getItem('username')?' <b>This is your own account.</b>':'');
+  document.getElementById('confirm-purge-wrap').style.display='none';
+  document.getElementById('confirm-ok').onclick=doDeleteUser;
+  openModal('confirm-modal');
+}
+async function doDeleteUser(){
+  closeModal('confirm-modal');
+  document.getElementById('confirm-ok').onclick=confirmAction; // reset
+  try{
+    var res=await api('/auth/users/'+encodeURIComponent(pendingUserDelete),{method:'DELETE'});
+    if(res.status===204){toast('User "'+pendingUserDelete+'" deleted');loadUsers();}
+    else toast(await errText(res),true);
+  }catch(e){toast(e.message,true);}
+  pendingUserDelete=null;
+}
+
+async function createUser(){
+  var username=document.getElementById('u-user').value.trim();
+  var password=document.getElementById('u-pass').value;
+  var role=document.getElementById('u-role').value;
+  var env=document.getElementById('u-env').value;
+  if(!username||!password){toast('Username and password are required',true);return;}
+  var btn=document.getElementById('u-create-btn');btn.disabled=true;
+  document.getElementById('u-status').innerHTML='<span class="spin"></span> creating…';
+  try{
+    var res=await api('/auth/users',{method:'POST',body:JSON.stringify({username:username,password:password,role:role,env:env})});
+    if(res.status===201){
+      toast('User "'+username+'" created');
+      document.getElementById('u-user').value='';
+      document.getElementById('u-pass').value='';
+      loadUsers();
+    }else{toast(await errText(res),true);}
+  }catch(e){toast(e.message,true);}
+  finally{btn.disabled=false;document.getElementById('u-status').textContent='';}
+}
+
+async function updatePassword(){
+  var username=document.getElementById('pw-user').value.trim();
+  var password=document.getElementById('pw-pass').value;
+  if(!username||!password){toast('Username and new password are required',true);return;}
+  var btn=document.getElementById('pw-btn');btn.disabled=true;
+  document.getElementById('pw-status').innerHTML='<span class="spin"></span> updating…';
+  try{
+    var res=await api('/auth/users/'+encodeURIComponent(username)+'/password',{method:'PUT',body:JSON.stringify({password:password})});
+    if(res.status===200){
+      toast('Password updated for "'+username+'"');
+      document.getElementById('pw-user').value='';
+      document.getElementById('pw-pass').value='';
+    }else{toast(await errText(res),true);}
+  }catch(e){toast(e.message,true);}
+  finally{btn.disabled=false;document.getElementById('pw-status').textContent='';}
+}
+
+/* ---------- app bootstrap ---------- */
+function showApp(){
+  state.role=localStorage.getItem('role');
+  document.getElementById('login-view').style.display='none';
+  document.getElementById('app-view').style.display='block';
+  document.getElementById('who-name').textContent=localStorage.getItem('username')||'';
+  document.getElementById('who-role').textContent='('+(state.role||'')+')';
+  document.getElementById('tab-users').style.display=(state.role==='admin')?'inline-block':'none';
+  document.getElementById('tab-snapshots').style.display=FEATURES.snapshots?'inline-block':'none';
+  document.getElementById('tab-jobs').style.display=FEATURES.jobs?'inline-block':'none';
+  document.getElementById('j-image-field').style.display=(state.role==='admin')?'block':'none';
+  var host=base()?base().replace(/^https?:\/\//,''):window.location.host;
+  document.getElementById('conn-host').textContent=host;
+  fillEnvSelect('f-env');
+  refreshAll();
+  if(FEATURES.snapshots)loadSnapshots();
+  if(poll)clearInterval(poll);
+  poll=setInterval(function(){
+    if(state.tab==='instances')refreshAll(true);
+    if(state.tab==='jobs')loadJobs(true);
+  },5000);
+}
+function fillEnvSelect(id){
+  var el=document.getElementById(id);if(!el)return;
+  var opts='<option value="dev">dev</option>';
+  if(state.role==='admin')opts+='<option value="prod">prod</option>';
+  el.innerHTML=opts;
+}
+
+/* ---------- nodes + instances ---------- */
+function nodeByName(name){for(var i=0;i<state.nodes.length;i++)if(state.nodes[i].name===name)return state.nodes[i];return null;}
+function me(){return localStorage.getItem('username');}
+
+async function refreshAll(silent){
+  try{
+    var r=await Promise.all([api('/nodes'),api('/instances')]);
+    if(!r[0].ok)throw new Error(await errText(r[0]));
+    if(!r[1].ok)throw new Error(await errText(r[1]));
+    state.nodes=(await r[0].json())||[];
+    state.instances=((await r[1].json()).instances)||[];
+    fillNodeSelect('f-node');
+    renderInstances();
+  }catch(e){if(!silent)toast('Failed to load: '+e.message,true);}
+}
+function fillNodeSelect(id){
+  var el=document.getElementById(id);if(!el)return;
+  var cur=el.value;
+  var ready=state.nodes.filter(function(n){return n.ready;});
+  var opts='<option value="">Auto (least loaded card in cluster)</option>';
+  opts+=ready.map(function(n){return '<option value="'+esc(n.name)+'">'+esc(n.name)+' ('+esc(n.address)+')</option>';}).join('');
+  el.innerHTML=opts;
+  if(cur)el.value=cur;
+  onNodeChange(id.split('-')[0]);
+}
+function onNodeChange(prefix){
+  var nodeSel=document.getElementById(prefix+'-node');
+  var gpuSel=document.getElementById(prefix+'-gpu');
+  if(!nodeSel||!gpuSel)return;
+  var cur=gpuSel.value;
+  if(!nodeSel.value){gpuSel.innerHTML='<option value="">Auto</option>';gpuSel.disabled=true;return;}
+  gpuSel.disabled=false;
+  var node=nodeByName(nodeSel.value);
+  var opts='<option value="">Auto (least loaded card on node)</option>';
+  (node?node.gpus:[]).forEach(function(g){
+    if(g.state!=='active')return;
+    var free=g.slots-g.used_slots;
+    opts+='<option value="'+g.index+'"'+(free>0?'':' disabled')+'>GPU '+g.index+' · '+esc(g.name)+' · '+g.used_slots+'/'+g.slots+' slots</option>';
+  });
+  gpuSel.innerHTML=opts;
+  if(cur)gpuSel.value=cur;
+}
+
+var STATUS_STYLE={ready:'ok',creating:'starting',fetching:'starting',starting:'starting',restarting:'starting',stopped:'stopped',failed:'error'};
+function dispStatus(i){return {k:STATUS_STYLE[i.status]||'stopped',label:i.status||'unknown'};}
+
+function renderInstances(){
+  var el=document.getElementById('instances-list');
+  if(!state.nodes.length){
+    el.innerHTML='<div class="empty">'+ic('server',24)+'No GPU nodes found. GPU nodes join the cluster with the label <b>aura.dev/gpu=true</b>.</div>';
+    return;
+  }
+  var byNode={};state.instances.forEach(function(i){(byNode[i.node_id]=byNode[i.node_id]||[]).push(i);});
+  var html='';
+  state.nodes.forEach(function(node){
+    var list=byNode[node.name]||[];
+    var status=node.ready?'online':'offline';
+    html+='<div class="node-group">';
+    html+='<div class="node-head">';
+    html+='<span class="n-name">'+ic('server',16)+esc(node.name)+'</span>';
+    html+='<span class="node-status '+status+'">'+(node.ready?'ready':'not ready')+'</span>';
+    html+='<span class="n-meta">'+esc(node.address)+' · '+list.length+' inst</span>';
+    html+='<span class="gpu-bar">'+gpuChips(node)+'</span>';
+    html+='</div>';
+    if(!list.length){
+      html+='<div class="empty" style="padding:1rem">'+(node.ready?'No instances on this node.':'Node is not ready.')+'</div>';
+    }else{
+      list.forEach(function(i){html+=instanceCard(i);});
+    }
+    html+='</div>';
+  });
+  el.innerHTML=html;
+}
+function gpuChips(node){
+  if(!node.gpus.length)return '<span class="gpu-chip">no gpus discovered</span>';
+  return node.gpus.map(function(g){
+    if(g.state!=='active')return '<span class="gpu-chip" title="'+esc(g.uuid)+'">GPU '+g.index+' · missing</span>';
+    return '<span class="gpu-chip'+(g.used_slots?' used':'')+'" title="'+esc(g.name)+' · '+esc(g.uuid)+'">GPU '+g.index+' · '+g.used_slots+'/'+g.slots+'</span>';
+  }).join('');
+}
+// Действия получают индекс в state.instances: имя с апострофом порвало бы
+// строку в атрибуте onclick.
+function instIndex(id){for(var k=0;k<state.instances.length;k++)if(state.instances[k].id===id)return k;return -1;}
+function instanceCard(i){
+  var st=dispStatus(i);
+  var k=instIndex(i.id);
+  var canMutate=(state.role==='admin')||(i.owner===me());
+  var hasPod=(i.status!=='creating'&&i.status!=='failed')||!!i.stream_address;
+  var h='<div class="card" id="card-'+i.id+'"><div class="card-row">';
+  h+='<div style="flex:1;min-width:0">';
+  h+='<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span class="pulse '+st.k+'"></span><span class="inst-name">'+esc(i.name)+'</span></div>';
+  h+='<div class="badges"><span class="badge badge-'+(i.env==='prod'?'prod':'dev')+'">'+esc(i.env)+'</span><span class="badge badge-'+st.k+'">'+esc(st.label)+'</span><span class="badge badge-gpu" title="'+esc(i.gpu_uuid)+'">GPU '+esc(i.gpu_id)+'</span>'+(i.restarts?'<span class="badge badge-starting">'+i.restarts+' restarts</span>':'')+'</div>';
+  if(i.reason)h+='<div class="meta" style="color:var(--color-text-danger,#E24B4A)">'+esc(i.reason)+'</div>';
+  h+='<div class="meta">';
+  if(i.webrtc_url){
+    h+='<span title="Stream address — open in Isaac Sim WebRTC Streaming Client (click to copy)">'+ic('broadcast',13)+' <span class="lnk" onclick="copyText(state.instances['+k+'].stream_address)">'+esc(i.stream_address)+'</span></span>';
+  }else{
+    h+='<span>'+ic('broadcast',13)+' <span class="mono">no address yet</span></span>';
+  }
+  h+='<span>'+ic('cpu',13)+' <span class="mono">'+esc(i.id)+'</span></span>';
+  h+='<span>'+ic('users',13)+' '+esc(i.owner)+'</span>';
+  h+='</div></div>';
+  h+='<div class="actions">';
+  h+='<button class="btn btn-sm" onclick="openLogs('+k+')"'+(hasPod?'':' disabled')+'>'+ic('logs',14)+'Logs</button>';
+  h+='<button class="btn btn-sm" onclick="resetStream('+k+')"'+(i.status==='ready'?'':' disabled')+' title="Free a stuck stream session (No offer is received from remote)">'+ic('broadcast',14)+'Reset stream</button>';
+  if(FEATURES.snapshots)h+='<button class="btn btn-sm" onclick="openSnap(\''+i.id+'\')"'+(i.status==='ready'?'':' disabled')+'>'+ic('camera',14)+'Snapshot</button>';
+  h+='<button class="btn btn-sm" onclick="restartInst('+k+')"'+(canMutate&&hasPod?'':' disabled title="owner or admin only"')+'>'+ic('refresh',14)+'Restart</button>';
+  h+='<button class="btn btn-sm btn-danger" onclick="askDelete('+k+')"'+(canMutate?'':' disabled title="owner or admin only"')+'>'+ic('trash',14)+'</button>';
+  h+='</div></div></div>';
+  return h;
+}
+
+async function resetStream(k){
+  var i=state.instances[k];if(!i)return;
+  try{
+    var res=await api('/instances/'+i.id+'/stream/reset',{method:'POST'});
+    var j={};try{j=await res.json();}catch(e){}
+    if(res.ok&&j.status==='ok')toast('Stream reset: reconnect the client');
+    else toast('Stream reset failed: '+(j.detail||j.error||('HTTP '+res.status)),true);
+  }catch(e){toast(e.message,true);}
+}
+
+/* ---------- create ---------- */
+function toggleCreate(){var f=document.getElementById('create-form');f.style.display=f.style.display==='none'?'block':'none';if(f.style.display==='block'){fillEnvSelect('f-env');fillNodeSelect('f-node');}}
+async function createInstance(){
+  var name=document.getElementById('f-name').value.trim();
+  var env=document.getElementById('f-env').value;
+  var node=document.getElementById('f-node').value;
+  var gpu=document.getElementById('f-gpu').value;
+  var restart=document.getElementById('f-restart').value;
+  var assets=document.getElementById('f-assets').value.split(',').map(function(a){a=a.trim();return a&&a.slice(-1)!=='/'?a+'/':a;}).filter(Boolean);
+  if(!name){toast('Name is required',true);return;}
+  var btn=document.getElementById('create-btn');btn.disabled=true;
+  document.getElementById('create-status').innerHTML='<span class="spin"></span> deploying…';
+  try{
+    var res=await api('/instances',{method:'POST',body:JSON.stringify({name:name,env:env,node_id:node,gpu_id:node?String(gpu):'',assets:assets,restart:restart})});
+    if(res.status===201){
+      var c=await res.json();
+      toast('Instance is starting on '+c.node_id+' · GPU '+c.gpu_id);
+      document.getElementById('f-name').value='';
+      toggleCreate();
+      setTimeout(function(){refreshAll(true);},1500);
+      refreshAll(true);
+    }else{toast(await errText(res),true);}
+  }catch(e){toast(e.message,true);}
+  finally{btn.disabled=false;document.getElementById('create-status').textContent='';}
+}
+
+async function restartInst(k){
+  var i=state.instances[k];if(!i)return;
+  try{var res=await api('/instances/'+i.id+'/restart',{method:'POST'});
+    if(res.status===202){toast('Restarting: the stream address changes');refreshAll(true);}else toast(await errText(res),true);}
+  catch(e){toast(e.message,true);}
+}
+
+/* ---------- delete (confirm modal) ---------- */
+var pendingDelete=null;
+function askDelete(k){
+  var i=state.instances[k];if(!i)return;
+  pendingDelete=i.id;
+  document.getElementById('confirm-title').textContent='Delete instance';
+  document.getElementById('confirm-body').innerHTML='Delete <b>'+esc(i.name)+'</b>? Isaac Sim is stopped and its pod removed.';
+  document.getElementById('confirm-purge-wrap').style.display='none';
+  openModal('confirm-modal');
+}
+async function confirmAction(){
+  if(!pendingDelete)return;
+  closeModal('confirm-modal');
+  try{var res=await api('/instances/'+pendingDelete,{method:'DELETE'});
+    if(res.status===202){toast('Deleting…');refreshAll(true);}else toast(await errText(res),true);}
+  catch(e){toast(e.message,true);}
+  pendingDelete=null;
+}
+
+/* ---------- logs ---------- */
+// Одна модалка логов для инстансов и джобов: запоминается путь ресурса.
+var currentLogsPath=null;
+function openLogs(k){var i=state.instances[k];if(i)showLogs('/instances/'+i.id,i.name+' · '+i.id);}
+function openJobLogs(id){var j=jobById(id);showLogs('/jobs/'+id,j?j.name+' · '+id:id);}
+function showLogs(path,name){currentLogsPath=path;document.getElementById('logs-name').textContent=name;openModal('logs-modal');reloadLogs();}
+async function reloadLogs(){
+  var box=document.getElementById('logs-box');box.textContent='Loading…';
+  try{
+    var res=await api(currentLogsPath+'/logs?tail=300');
+    if(!res.ok){box.textContent=await errText(res);return;}
+    var t=await res.text();box.textContent=t.trim()||'(empty)';box.scrollTop=box.scrollHeight;
+  }catch(e){box.textContent='Failed to load logs: '+e.message;}
+}
+
+/* ---------- jobs ---------- */
+var JOB_BADGE={creating:'starting',running:'ok',succeeded:'ok',checkpointed:'gpu',stopped:'stopped',failed:'error'};
+var JOB_PULSE={creating:'starting',running:'ok',succeeded:'stopped',checkpointed:'stopped',stopped:'stopped',failed:'error'};
+function jobById(id){for(var i=0;i<state.jobs.length;i++)if(state.jobs[i].id===id)return state.jobs[i];return null;}
+function jobActive(j){return j.status==='creating'||j.status==='running';}
+function canManageJob(j){return state.role==='admin'||j.owner===localStorage.getItem('username');}
+
+async function loadJobs(silent){
+  try{
+    var r=await Promise.all([api('/jobs'),api('/nodes')]);
+    if(!r[0].ok){if(!silent)toast(await errText(r[0]),true);return;}
+    state.jobs=((await r[0].json()).jobs)||[];
+    state.nodes=((await r[1].json()).nodes)||state.nodes;
+    renderJobs();
+  }catch(e){if(!silent)toast('Failed to load jobs: '+e.message,true);}
+}
+
+function renderJobs(){
+  var el=document.getElementById('jobs-list');
+  var fs=document.getElementById('jf-status').value;
+  var mine=document.getElementById('jf-mine').checked;
+  var me=localStorage.getItem('username');
+  var list=state.jobs.filter(function(j){
+    if(fs==='active'&&!jobActive(j))return false;
+    if(fs&&fs!=='active'&&j.status!==fs)return false;
+    if(mine&&j.owner!==me)return false;
+    return true;
+  }).sort(function(a,b){return (b.created_at||0)-(a.created_at||0);});
+
+  if(!state.jobs.length){el.innerHTML='<div class="empty">'+ic('job',24)+'No jobs yet. Launch one with <b>New job</b>.</div>';return;}
+  if(!list.length){el.innerHTML='<div class="empty">'+ic('empty',24)+'No jobs match the filter.</div>';return;}
+
+  var byNode={};list.forEach(function(j){(byNode[j.node_id]=byNode[j.node_id]||[]).push(j);});
+  var html='';
+  var known={};
+  state.nodes.forEach(function(node){
+    known[node.node_id]=true;
+    var jl=byNode[node.node_id];
+    if(!jl)return;
+    html+='<div class="node-group"><div class="node-head">';
+    html+='<span class="n-name">'+ic('server',16)+esc(node.node_id)+'</span>';
+    html+='<span class="node-status '+node.status+'">'+node.status+'</span>';
+    html+='<span class="n-meta">'+jl.length+' job'+(jl.length===1?'':'s')+'</span>';
+    html+='<span class="gpu-bar">'+jobGpuChips(node)+'</span>';
+    html+='</div>';
+    jl.forEach(function(j){html+=jobCard(j);});
+    html+='</div>';
+  });
+  Object.keys(byNode).forEach(function(n){
+    if(known[n])return;
+    html+='<div class="node-group"><div class="node-head"><span class="n-name">'+ic('server',16)+esc(n)+'</span></div>';
+    byNode[n].forEach(function(j){html+=jobCard(j);});
+    html+='</div>';
+  });
+  el.innerHTML=html;
+}
+// Активные джобы по GPU ноды (по всем джобам, без учёта фильтра).
+function jobGpuChips(node){
+  var n=gpuCount(node);
+  var used={};state.jobs.forEach(function(j){if(j.node_id===node.node_id&&jobActive(j))used[j.gpu_id]=(used[j.gpu_id]||0)+1;});
+  var html='';
+  for(var g=0;g<n;g++){
+    var c=used[String(g)]||0;
+    html+='<span class="gpu-chip'+(c?' used':'')+'">GPU '+g+(c?' · '+c+' active':' · idle')+'</span>';
+  }
+  return html;
+}
+function fmtDur(sec){
+  if(sec==null||sec<0)return '';
+  var h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=Math.floor(sec%60);
+  return (h?h+'h ':'')+(h||m?m+'m ':'')+s+'s';
+}
+function jobCard(j){
+  var st=j.status||'unknown';
+  var active=jobActive(j);
+  var manage=canManageJob(j);
+  var dur='';
+  if(j.started_at){var end=j.finished_at||Math.floor(Date.now()/1000);dur=fmtDur(end-j.started_at);}
+  var h='<div class="card"><div class="card-row"><div style="flex:1;min-width:0">';
+  h+='<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span class="pulse '+(JOB_PULSE[st]||'stopped')+'"></span><span class="inst-name">'+esc(j.name)+'</span></div>';
+  h+='<div class="badges"><span class="badge badge-'+(JOB_BADGE[st]||'stopped')+'">'+esc(st)+'</span>';
+  h+='<span class="badge badge-gpu">GPU '+esc(j.gpu_id)+'</span>';
+  if(j.exit_code!=null)h+='<span class="badge badge-stopped">exit '+esc(j.exit_code)+'</span>';
+  if(j.oom_killed)h+='<span class="badge badge-error">OOM killed</span>';
+  if(j.resume_from_job)h+='<span class="badge badge-stopped">resumed from '+esc(j.resume_from_job)+'</span>';
+  if(j.from_snapshot)h+='<span class="badge badge-stopped">snapshot '+esc(j.from_snapshot)+'</span>';
+  h+='</div><div class="meta">';
+  h+='<span>'+ic('cpu',13)+' <span class="mono">'+esc(j.id)+'</span></span>';
+  h+='<span>'+ic('users',13)+' '+esc(j.owner||'—')+'</span>';
+  h+='<span>'+ic('calendar',13)+' '+fmtTs(j.created_at)+'</span>';
+  if(dur)h+='<span>'+ic('clock',13)+' '+dur+'</span>';
+  h+='<span title="Output directory on the node (click to copy)">'+ic('folder',13)+' <span class="lnk" onclick="copyJobField(\''+j.id+'\',\'output_dir\')">'+esc(j.output_dir)+'</span></span>';
+  h+='</div><div class="meta" style="margin-top:-6px"><span>'+ic('link',13)+' <span class="mono">'+esc(j.code_path)+'</span></span>';
+  h+='<span class="mono">'+esc(j.image)+'</span></div></div>';
+  h+='<div class="actions">';
+  h+='<button class="btn btn-sm" onclick="openJobLogs(\''+j.id+'\')"'+(st==='creating'&&!j.started_at?' disabled title="no container yet"':'')+'>'+ic('logs',14)+'Logs</button>';
+  if(active){
+    h+='<button class="btn btn-sm btn-danger" onclick="askStopJob(\''+j.id+'\')"'+(manage?'':' disabled title="owner or admin only"')+'>'+ic('stop',14)+'Stop</button>';
+  }else{
+    h+='<button class="btn btn-sm" onclick="resumeJob(\''+j.id+'\')" title="New job that continues from this job\'s output">'+ic('resume',14)+'Resume</button>';
+    h+='<button class="btn btn-sm btn-danger" onclick="askDeleteJob(\''+j.id+'\')"'+(manage?'':' disabled title="owner or admin only"')+'>'+ic('trash',14)+'</button>';
+  }
+  h+='</div></div></div>';
+  return h;
+}
+function copyJobField(id,field){var j=jobById(id);if(j)copyText(j[field]);}
+
+/* job form */
+function toggleJobForm(show){
+  var f=document.getElementById('job-form');
+  var open=(show===undefined)?f.style.display==='none':show;
+  f.style.display=open?'block':'none';
+  if(open)fillJobForm();
+}
+// Последние command/env/code_path запоминаются в браузере: джобы обычно
+// перезапускают с той же командой.
+function fillJobForm(){
+  document.getElementById('job-form-title').textContent='Create job';
+  var saved={};try{saved=JSON.parse(localStorage.getItem('jobForm')||'{}');}catch(e){}
+  ['j-cmd','j-env','j-code','j-workdir'].forEach(function(id){var el=document.getElementById(id);if(!el.value&&saved[id])el.value=saved[id];});
+  fillNodeSelect('j-node');
+  var rs=document.getElementById('j-resume');
+  var finished=state.jobs.filter(function(j){return !jobActive(j);});
+  rs.innerHTML='<option value="">—</option>'+finished.map(function(j){return '<option value="'+esc(j.id)+'">'+esc(j.name)+' · '+esc(j.id)+' ('+esc(j.status)+')</option>';}).join('');
+  var ss=document.getElementById('j-snap');
+  ss.innerHTML='<option value="">—</option>'+state.snaps.map(function(s){return '<option value="'+esc(s.snapshot_id)+'">'+esc(s.name)+(s.has_scene?' (scene)':'')+'</option>';}).join('');
+  onJobPinChange();
+}
+// Resume и снапшот со сценой привязывают джоб к своей ноде — выбор ноды
+// тогда фиксируется, чтобы не получить 409 от сервера.
+function onJobPinChange(){
+  var nodeSel=document.getElementById('j-node');
+  var rid=document.getElementById('j-resume').value;
+  var sid=document.getElementById('j-snap').value;
+  var pinned='';
+  if(rid){var j=jobById(rid);if(j)pinned=j.node_id;}
+  if(!pinned&&sid){var s=state.snaps.find(function(x){return x.snapshot_id===sid;});if(s&&s.has_scene&&s.instance&&s.instance.node_id)pinned=s.instance.node_id;}
+  if(pinned){
+    if(![].some.call(nodeSel.options,function(o){return o.value===pinned;}))nodeSel.insertAdjacentHTML('beforeend','<option value="'+esc(pinned)+'">'+esc(pinned)+'</option>');
+    nodeSel.value=pinned;nodeSel.disabled=true;
+  }else{nodeSel.disabled=false;}
+  onNodeChange('j');
+}
+function resumeJob(id){
+  var j=jobById(id);if(!j)return;
+  toggleJobForm(true);
+  document.getElementById('job-form-title').textContent='Resume '+j.name+' · '+j.id;
+  document.getElementById('j-name').value=j.name;
+  document.getElementById('j-code').value=j.code_path;
+  document.getElementById('j-resume').value=j.id;
+  onJobPinChange();
+  document.getElementById('job-form').scrollIntoView({behavior:'smooth',block:'start'});
+}
+// Разбор командной строки без shell: пробелы разделяют аргументы, кавычки
+// их объединяют.
+function splitArgs(s){
+  var out=[],re=/"([^"]*)"|'([^']*)'|(\S+)/g,m;
+  while((m=re.exec(s))!==null)out.push(m[1]!=null?m[1]:(m[2]!=null?m[2]:m[3]));
+  return out;
+}
+function parseEnv(text){
+  var env={};
+  text.split('\n').forEach(function(line){
+    line=line.trim();
+    if(!line||line[0]==='#')return;
+    var i=line.indexOf('=');
+    if(i<1)throw new Error('Environment line "'+line+'" is not KEY=VALUE');
+    env[line.slice(0,i).trim()]=line.slice(i+1);
+  });
+  return env;
+}
+async function createJob(){
+  var v=function(id){return document.getElementById(id).value.trim();};
+  var body={name:v('j-name'),code_path:v('j-code'),command:splitArgs(v('j-cmd'))};
+  if(!body.name||!body.code_path||!body.command.length){toast('Name, code path and command are required',true);return;}
+  try{var env=parseEnv(document.getElementById('j-env').value);}catch(e){toast(e.message,true);return;}
+  if(Object.keys(env).length)body.env=env;
+  var opt={workdir:'j-workdir',node_id:'j-node',gpu_id:'j-gpu',resume_from_job:'j-resume',snapshot_id:'j-snap'};
+  Object.keys(opt).forEach(function(k){var x=v(opt[k]);if(x)body[k]=x;});
+  if(state.role==='admin'&&v('j-image'))body.image=v('j-image');
+
+  var btn=document.getElementById('job-create-btn');btn.disabled=true;
+  document.getElementById('job-status').innerHTML='<span class="spin"></span> submitting…';
+  try{
+    var res=await api('/jobs',{method:'POST',body:JSON.stringify(body)});
+    if(res.status===201){
+      var j=await res.json();
+      toast('Job '+j.id+' accepted on '+j.node_id+' / GPU '+j.gpu_id);
+      try{localStorage.setItem('jobForm',JSON.stringify({'j-cmd':v('j-cmd'),'j-env':document.getElementById('j-env').value,'j-code':v('j-code'),'j-workdir':v('j-workdir')}));}catch(e){}
+      document.getElementById('j-name').value='';
+      document.getElementById('j-resume').value='';
+      toggleJobForm(false);
+      loadJobs(true);
+    }else{toast(await errText(res),true);}
+  }catch(e){toast(e.message,true);}
+  finally{btn.disabled=false;document.getElementById('job-status').textContent='';}
+}
+
+/* stop / delete */
+var pendingStopJob=null;
+function askStopJob(id){
+  var j=jobById(id);if(!j)return;
+  pendingStopJob=id;
+  document.getElementById('stop-info').innerHTML='Stop <b>'+esc(j.name)+'</b> ('+esc(id)+'): SIGTERM now, SIGKILL after the grace period. A job that saves a checkpoint and exits with code 75 ends as <b>checkpointed</b>.';
+  document.getElementById('stop-grace').value='';
+  openModal('stop-modal');
+}
+async function confirmStopJob(){
+  var g=document.getElementById('stop-grace').value.trim();
+  var body=g===''?undefined:JSON.stringify({grace_seconds:parseInt(g,10)});
+  var btn=document.getElementById('stop-btn');btn.disabled=true;
+  try{
+    var res=await api('/jobs/'+pendingStopJob+'/stop',{method:'POST',body:body});
+    if(res.status===202){var r=await res.json();toast('Stopping (grace '+r.grace_seconds+' s)…');closeModal('stop-modal');loadJobs(true);}
+    else toast(await errText(res),true);
+  }catch(e){toast(e.message,true);}
+  finally{btn.disabled=false;}
+}
+var pendingJobDelete=null;
+function askDeleteJob(id){
+  var j=jobById(id);if(!j)return;
+  pendingJobDelete=id;
+  document.getElementById('confirm-title').textContent='Delete job';
+  document.getElementById('confirm-body').innerHTML='Delete the container of <b>'+esc(j.name)+'</b> ('+esc(id)+')? Its output stays on the node in <span style="font-family:var(--font-mono)">'+esc(j.output_dir)+'</span>, but it can no longer be resumed.';
+  document.getElementById('confirm-purge-wrap').style.display='none';
+  document.getElementById('confirm-ok').onclick=doDeleteJob;
+  openModal('confirm-modal');
+}
+async function doDeleteJob(){
+  closeModal('confirm-modal');
+  document.getElementById('confirm-ok').onclick=confirmAction; // reset
+  try{var res=await api('/jobs/'+pendingJobDelete,{method:'DELETE'});
+    if(res.status===202){toast('Deleting job…');loadJobs(true);}else toast(await errText(res),true);}
+  catch(e){toast(e.message,true);}
+  pendingJobDelete=null;
+}
+
+/* ---------- snapshots ---------- */
+var pendingSnapInst=null;
+function openSnap(id){pendingSnapInst=id;document.getElementById('snap-name').value='';document.getElementById('snap-desc').value='';openModal('snap-modal');}
+async function confirmSnapshot(){
+  var name=document.getElementById('snap-name').value.trim();
+  var desc=document.getElementById('snap-desc').value.trim();
+  if(!name){toast('Snapshot name is required',true);return;}
+  var btn=document.getElementById('snap-save-btn');btn.disabled=true;
+  try{
+    var res=await api('/instances/'+pendingSnapInst+'/snapshot',{method:'POST',body:JSON.stringify({name:name,description:desc})});
+    if(res.status===201){var j=await res.json();toast('Snapshot saved'+(j.has_scene?' (with scene)':' (config only)'));closeModal('snap-modal');loadSnapshots();}
+    else toast(await errText(res),true);
+  }catch(e){toast(e.message,true);}
+  finally{btn.disabled=false;}
+}
+
+async function loadSnapshots(){
+  try{
+    var res=await api('/snapshots');var j=await res.json();
+    state.snaps=(j.snapshots||[]).sort(function(a,b){return (b.created_at||0)-(a.created_at||0);});
+    renderSnapshots();
+  }catch(e){toast('Failed to load snapshots: '+e.message,true);}
+}
+function fmtTs(ts){if(!ts)return '';var d=new Date(ts*1000);var p=function(x){return String(x).padStart(2,'0');};return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());}
+function renderSnapshots(){
+  var el=document.getElementById('snapshots-list');
+  if(!state.snaps.length){el.innerHTML='<div class="empty">'+ic('cameraoff',24)+'No snapshots yet. Save one from a running instance.</div>';return;}
+  el.innerHTML=state.snaps.map(function(s){
+    var inst=s.instance||{};
+    return '<div class="snap-card"><div class="snap-row">'
+      +'<div style="flex:1;min-width:0">'
+      +'<div class="snap-name">'+ic('save',15)+esc(s.name)+'</div>'
+      +(s.description?'<div class="snap-meta" style="margin-top:4px">'+esc(s.description)+'</div>':'')
+      +'<div class="snap-meta" style="margin-top:4px;display:flex;gap:12px;flex-wrap:wrap">'
+      +'<span>'+ic('calendar',12)+' '+fmtTs(s.created_at)+'</span>'
+      +'<span>env '+esc(inst.env||'—')+' · GPU '+(inst.gpu_id!=null?inst.gpu_id:'—')+' · v'+esc(s.isaac_sim_version||'?')+'</span>'
+      +(s.has_scene?'<span style="color:var(--color-text-success)">'+ic('check',12)+' USD scene saved</span>':'<span>config only</span>')
+      +'</div></div>'
+      +'<div class="actions">'
+      +'<button class="btn btn-sm btn-primary" onclick="openRestore(\''+s.snapshot_id+'\')">'+ic('rocket',14)+'Launch</button>'
+      +'<button class="btn btn-sm btn-danger" onclick="askDeleteSnap(\''+s.snapshot_id+'\',\''+esc(s.name)+'\')">'+ic('trash',14)+'</button>'
+      +'</div></div></div>';
+  }).join('');
+}
+
+/* ---------- restore ---------- */
+var pendingRestore=null;
+function openRestore(sid){
+  pendingRestore=sid;
+  var s=state.snaps.find(function(x){return x.snapshot_id===sid;});
+  var inst=(s&&s.instance)||{};
+  document.getElementById('restore-info').innerHTML='Snapshot <b>'+esc(s?s.name:sid)+'</b> — env '+esc(inst.env||'?')+', GPU '+(inst.gpu_id!=null?inst.gpu_id:'?')+(s&&!s.has_scene?' · <span style="color:var(--color-text-danger)">config only, no USD scene</span>':'');
+  var sel=document.getElementById('r-node');
+  var pinned=(s&&s.has_scene&&inst.node_id)?inst.node_id:'';
+  if(pinned){
+    // Снапшот со сценой хранится локально на своей ноде — восстанавливаем туда же.
+    var pn=nodeById(pinned);
+    var off=(!pn||pn.status!=='online')?' — OFFLINE':'';
+    sel.innerHTML='<option value="'+pinned+'">'+pinned+(pn?' ('+pn.external_ip+')':'')+off+'</option>';
+    sel.disabled=true;
+  }else{
+    var online=state.nodes.filter(function(n){return n.status==='online';});
+    sel.disabled=false;
+    sel.innerHTML='<option value="">Auto (least loaded)</option>'+online.map(function(n){return '<option value="'+n.node_id+'">'+n.node_id+' ('+n.external_ip+')</option>';}).join('');
+  }
+  openModal('restore-modal');
+}
+async function confirmRestore(){
+  var node=document.getElementById('r-node').value;
+  var btn=document.getElementById('restore-btn');btn.disabled=true;
+  try{
+    var res=await api('/instances',{method:'POST',body:JSON.stringify({node_id:node,snapshot_id:pendingRestore})});
+    if(res.status===201){toast('Restoring instance on '+node);closeModal('restore-modal');switchTab('instances');setTimeout(function(){refreshAll(true);},1500);refreshAll(true);}
+    else toast(await errText(res),true);
+  }catch(e){toast(e.message,true);}
+  finally{btn.disabled=false;}
+}
+
+var pendingSnapDelete=null;
+function askDeleteSnap(sid,name){
+  pendingSnapDelete=sid;
+  document.getElementById('confirm-title').textContent='Delete snapshot';
+  document.getElementById('confirm-body').innerHTML='Delete snapshot <b>'+esc(name)+'</b>? This removes its USD scene and metadata.';
+  document.getElementById('confirm-purge-wrap').style.display='none';
+  document.getElementById('confirm-ok').onclick=doDeleteSnap;
+  openModal('confirm-modal');
+}
+async function doDeleteSnap(){
+  closeModal('confirm-modal');
+  document.getElementById('confirm-ok').onclick=confirmAction; // reset
+  try{var res=await api('/snapshots/'+pendingSnapDelete,{method:'DELETE'});
+    if(res.status===204){toast('Snapshot deleted');loadSnapshots();}else toast(await errText(res),true);}
+  catch(e){toast(e.message,true);}
+  pendingSnapDelete=null;
+}
+
+/* ---------- ui helpers ---------- */
+function switchTab(name){
+  state.tab=name;
+  ['instances','jobs','snapshots','users'].forEach(function(t){
+    document.getElementById('tab-'+t).classList.toggle('active',name===t);
+    document.getElementById('panel-'+t).classList.toggle('active',name===t);
+  });
+  if(name==='jobs')loadJobs();
+  if(name==='snapshots')loadSnapshots();
+  if(name==='users')loadUsers();
+}
+function openModal(id){document.getElementById(id).classList.add('open');}
+function closeModal(id){document.getElementById(id).classList.remove('open');}
+function copyText(t){navigator.clipboard&&navigator.clipboard.writeText(t);toast('Copied: '+t);}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+document.querySelectorAll('.modal-bg').forEach(function(m){m.addEventListener('click',function(e){if(e.target===m)m.classList.remove('open');});});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')document.querySelectorAll('.modal-bg.open').forEach(function(m){m.classList.remove('open');});});
+
+/* ---------- static icons ---------- */
+document.getElementById('login-icon').innerHTML=ic('cpu',18);
+document.getElementById('hdr-icon').innerHTML=ic('cpu',18);
+document.getElementById('logout-icon').innerHTML=ic('logout',15);
+document.getElementById('plus-icon').innerHTML=ic('plus',14);
+document.getElementById('play-icon').innerHTML=ic('play',13);
+document.getElementById('refresh-icon').innerHTML=ic('refresh',14);
+document.getElementById('refresh-icon2').innerHTML=ic('refresh',14);
+document.getElementById('refresh-icon3').innerHTML=ic('refresh',14);
+document.getElementById('refresh-icon4').innerHTML=ic('refresh',14);
+document.getElementById('plus-icon2').innerHTML=ic('plus',14);
+document.getElementById('play-icon2').innerHTML=ic('play',13);
+document.getElementById('stop-icon').innerHTML=ic('stop',16);
+document.getElementById('snap-icon').innerHTML=ic('camera',16);
+document.getElementById('save-icon').innerHTML=ic('save',14);
+document.getElementById('rocket-icon').innerHTML=ic('rocket',16);
+document.getElementById('rocket-icon2').innerHTML=ic('rocket',14);
+document.getElementById('logs-icon').innerHTML=ic('logs',16);
+document.getElementById('userplus-icon').innerHTML=ic('userplus',14);
+document.getElementById('key-icon').innerHTML=ic('key',14);
+
+/* ---------- boot ---------- */
+if(token())showApp();
+</script>
+</body>
+</html>

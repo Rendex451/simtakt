@@ -9,6 +9,7 @@ import (
 	authapi "aura-mngr/internal/api/auth"
 	"aura-mngr/internal/api/response"
 	"aura-mngr/internal/service/auth"
+	"aura-mngr/web"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -45,6 +46,13 @@ func (s *Server) Router() http.Handler {
 
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		response.JSON(w, map[string]string{"status": "ok"}, http.StatusOK)
+	})
+
+	// Веб-интерфейс отдаётся без авторизации: она — на уровне вызовов API.
+	r.Handle("/ui", http.RedirectHandler("/ui/", http.StatusMovedPermanently))
+	r.Handle("/ui/*", http.StripPrefix("/ui", http.FileServer(http.FS(web.FS))))
+	r.Get("/", func(w http.ResponseWriter, req *http.Request) {
+		http.Redirect(w, req, "/ui/", http.StatusFound)
 	})
 
 	authH := authapi.NewHandler(s.auth)
