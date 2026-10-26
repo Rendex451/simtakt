@@ -43,6 +43,7 @@ internal/
     podspec/               # чистые функции: SessionPod(), TrainingJob() — без вызовов API
   gpu/                     # учёт карт: обнаружение, занятость, резервы
   service/
+    auth/                  # пользователи, роли, окружения, JWT (из v1)
     instance/              # инстансы поверх k8s (вместо Docker)
     snapshot/              # снапшоты поверх S3 и PostgreSQL
     job/                   # обучение

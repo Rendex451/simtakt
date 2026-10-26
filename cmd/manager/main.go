@@ -12,11 +12,13 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/client-go/tools/cache"
 
+	"aura-mngr/internal/api"
 	"aura-mngr/internal/config"
 	"aura-mngr/internal/gpu"
 	"aura-mngr/internal/k8s"
 	"aura-mngr/internal/logger"
 	"aura-mngr/internal/repository"
+	"aura-mngr/internal/service/auth"
 	"aura-mngr/internal/storage/s3"
 	"aura-mngr/pkg/placement"
 )
@@ -119,8 +121,15 @@ func main() {
 	}
 	slog.Info("kubernetes cache synced", slog.Int("gpu_nodes", len(nodes)))
 
+	authSvc, err := auth.New(ctx, repository.NewUsers(pool), cfg.AdminPassword, cfg.JWTSecret)
+	if err != nil {
+		slog.Error("failed to initialize auth", slog.Any("error", err))
+		os.Exit(1)
+	}
+	srv := api.NewServer(authSvc)
+
 	slog.Info("manager started", slog.Int("port", 8080))
-	if err := http.ListenAndServe(":8080", http.NewServeMux()); err != nil {
+	if err := http.ListenAndServe(":8080", srv.Router()); err != nil {
 		slog.Error("manager startup failed", slog.Any("error", err))
 		os.Exit(1)
 	}
