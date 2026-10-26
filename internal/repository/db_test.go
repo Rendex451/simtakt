@@ -92,7 +92,7 @@ func TestMigrate(t *testing.T) {
 	}
 	defer pool.Close()
 
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		if err := Migrate(ctx, pool); err != nil {
 			t.Fatalf("Migrate run %d: %v", i+1, err)
 		}

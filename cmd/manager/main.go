@@ -6,8 +6,12 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"time"
+
+	"k8s.io/apimachinery/pkg/labels"
 
 	"aura-mngr/internal/config"
+	"aura-mngr/internal/k8s"
 	"aura-mngr/internal/logger"
 	"aura-mngr/internal/repository"
 )
@@ -39,6 +43,26 @@ func main() {
 		os.Exit(1)
 	}
 	slog.Info("database ready")
+
+	kube, _, err := k8s.NewClient(cfg.Kubeconfig)
+	if err != nil {
+		slog.Error("failed to create kubernetes client", slog.Any("error", err))
+		os.Exit(1)
+	}
+	kubeCache := k8s.NewCache(kube, cfg.Namespace, 10*time.Minute)
+	if err := kubeCache.Start(ctx); err != nil {
+		slog.Error("failed to start kubernetes cache", slog.Any("error", err))
+		os.Exit(1)
+	}
+	nodes, err := kubeCache.Nodes().List(labels.Everything())
+	if err != nil {
+		slog.Error("failed to list gpu nodes", slog.Any("error", err))
+		os.Exit(1)
+	}
+	for _, n := range nodes {
+		slog.Info("gpu node found", slog.String("node", n.Name), slog.Bool("ready", k8s.NodeReady(n)))
+	}
+	slog.Info("kubernetes cache synced", slog.Int("gpu_nodes", len(nodes)))
 
 	slog.Info("manager started", slog.Int("port", 8080))
 	if err := http.ListenAndServe(":8080", http.NewServeMux()); err != nil {

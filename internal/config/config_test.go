@@ -55,6 +55,7 @@ func TestLoad_defaults(t *testing.T) {
 func TestLoad_overrides(t *testing.T) {
 	cfg, err := load(env(map[string]string{
 		"NAMESPACE":       "aura-dev",
+		"KUBECONFIG":      "/home/dev/.kube/aura",
 		"ISAAC_LAB_IMAGE": "registry.local/isaac-lab:2.3.1",
 		"ISAAC_SIM_UID":   "1000",
 		"GPU_SLOTS":       "2",
@@ -65,7 +66,7 @@ func TestLoad_overrides(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if cfg.Namespace != "aura-dev" || cfg.IsaacLabImage != "registry.local/isaac-lab:2.3.1" ||
+	if cfg.Namespace != "aura-dev" || cfg.Kubeconfig != "/home/dev/.kube/aura" || cfg.IsaacLabImage != "registry.local/isaac-lab:2.3.1" ||
 		cfg.IsaacSimUID != 1000 || cfg.GPUSlots != 2 || cfg.KitCacheMode != KitCachePerInstance ||
 		cfg.ReservationTTL != 90*time.Second || cfg.AdminPassword != "admin" {
 		t.Errorf("overrides not applied: %+v", *cfg)

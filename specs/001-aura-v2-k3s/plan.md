@@ -103,6 +103,7 @@ Informers подов (метка `app.kubernetes.io/managed-by=aura`) и нод 
 | Переменная | По умолчанию |
 | --- | --- |
 | `NAMESPACE` | `aura` |
+| `KUBECONFIG` | пусто — ServiceAccount пода; путь к kubeconfig — для запуска вне кластера |
 | `ISAAC_SIM_IMAGE` | `nvcr.io/nvidia/isaac-sim:5.1.0` |
 | `ISAAC_LAB_IMAGE` | `nvcr.io/nvidia/isaac-lab:2.3.2` |
 | `RCLONE_IMAGE` | `rclone/rclone:1.75.2` |

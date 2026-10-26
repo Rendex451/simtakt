@@ -20,7 +20,10 @@ const (
 const StrategyLeastLoaded = "least-loaded"
 
 type Config struct {
-	Namespace     string
+	Namespace string
+	// Kubeconfig — путь к kubeconfig для запуска вне кластера; пустой —
+	// ServiceAccount пода.
+	Kubeconfig    string
 	LogLevel      string
 	IsaacSimImage string
 	IsaacLabImage string
@@ -60,6 +63,7 @@ func load(getenv func(string) string) (*Config, error) {
 
 	cfg := &Config{
 		Namespace:         str("NAMESPACE", "aura"),
+		Kubeconfig:        str("KUBECONFIG", ""),
 		LogLevel:          str("LOG_LEVEL", "info"),
 		IsaacSimImage:     str("ISAAC_SIM_IMAGE", "nvcr.io/nvidia/isaac-sim:5.1.0"),
 		IsaacLabImage:     str("ISAAC_LAB_IMAGE", "nvcr.io/nvidia/isaac-lab:2.3.2"),

@@ -21,7 +21,7 @@
 - [x] **T010** Скелет Go-модуля `aura-mngr` в каталоге `aura-mngr/` по структуре из `plan.md`. Код v1 в корне репозитория не меняется.
 - [x] **T011** [P] `internal/config`: переменные из `plan.md`, тесты.
 - [x] **T012** [P] Общий `pgxpool` в `main`, миграции таблиц `gpus`, `snapshots`, `jobs`, `events` (`users` из v1 без изменений).
-- [ ] **T013** [P] `internal/k8s`: клиент (in-cluster и kubeconfig для разработки), informers подов (`app.kubernetes.io/managed-by=aura`) и нод (`aura.dev/gpu=true`).
+- [x] **T013** [P] `internal/k8s`: клиент (in-cluster и kubeconfig для разработки), informers подов (`app.kubernetes.io/managed-by=aura`) и нод (`aura.dev/gpu=true`).
 - [ ] **T014** [P] `internal/storage/s3`: put, get, head, list, presign PUT/GET; тесты на минимальном S3 (например, контейнер SeaweedFS в тестах интеграции).
 - [ ] **T015** [P] `deploy/k8s`: namespace, runtimeclass, rbac, postgres, seaweedfs (+ Job создания бакетов), secrets.example, kustomization.
 
