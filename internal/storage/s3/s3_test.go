@@ -74,7 +74,11 @@ func TestRoundTrip(t *testing.T) {
 		t.Skip("set S3_TEST_ENDPOINT to run S3 tests")
 	}
 	ctx := context.Background()
-	c, err := New(Options{Endpoint: endpoint, AccessKey: "any", SecretKey: "any"})
+	ak, sk := os.Getenv("S3_TEST_ACCESS_KEY"), os.Getenv("S3_TEST_SECRET_KEY")
+	if ak == "" {
+		ak, sk = "any", "any"
+	}
+	c, err := New(Options{Endpoint: endpoint, AccessKey: ak, SecretKey: sk})
 	if err != nil {
 		t.Fatal(err)
 	}

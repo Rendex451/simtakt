@@ -1,0 +1,53 @@
+# PostgreSQL на служебной ноде (сервер k3s). Том — PVC в StorageClass
+# local-path, который k3s ставит сам: данные лежат на диске этой ноды.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: aura
+spec:
+  selector: {app: postgres}
+  ports:
+    - {name: postgres, port: 5432, targetPort: 5432}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: aura
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels: {app: postgres}
+  template:
+    metadata:
+      labels: {app: postgres}
+    spec:
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: "true"
+      containers:
+        - name: postgres
+          image: postgres:17.11-alpine
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: POSTGRES_USER, value: aura}
+            - {name: POSTGRES_DB, value: aura}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: aura-db, key: POSTGRES_PASSWORD}}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          ports:
+            - {containerPort: 5432}
+          readinessProbe:
+            exec: {command: ["pg_isready", "-U", "aura", "-d", "aura"]}
+            periodSeconds: 5
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests: {storage: 10Gi}
