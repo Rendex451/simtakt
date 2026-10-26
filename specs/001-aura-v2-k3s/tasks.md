@@ -42,7 +42,7 @@
 ## Фаза 3. Инстансы [US1]
 
 - [x] **T030** [P] `internal/k8s/podspec.SessionPod`: под по `contracts/workloads.md`; тесты на метки, аннотации, Downward API, `restartPolicy`, тома для режимов кэша, аргументы снапшота и корня ассетов, probes; под без карты не строится.
-- [ ] **T031** [P] Вычисление статуса инстанса из пода (чистая функция): `creating`, `fetching`, `starting`, `ready`, `restarting`, `stopped`, `failed`; `StartError` (неверный UUID карты) → `failed` с причиной; тесты.
+- [x] **T031** [P] Вычисление статуса инстанса из пода (чистая функция): `creating`, `fetching`, `starting`, `ready`, `restarting`, `stopped`, `failed`; `StartError` (неверный UUID карты) → `failed` с причиной; тесты.
 - [ ] **T032** `service/instance`: create (синхронный `id` + фон), list, get, delete, restart поверх k8s и allocator; события в `events`.
 - [ ] **T033** Прокси `scene/load`, `scene/reset`, `script/exec`, `stream/reset` по IP пода; логи из `pods/log`; `health`.
 - [ ] **T034** [P] `scripts/scene_server.py`: эндпоинты `/stream/status` и `/stream/reset` из прототипа + тесты на заглушках; ConfigMap генерируется kustomize.
