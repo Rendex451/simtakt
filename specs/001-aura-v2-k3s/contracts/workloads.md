@@ -245,8 +245,7 @@ rules:
 | `postgres.yaml` | StatefulSet + Service, том — PVC `local-path` на служебной ноде |
 | `seaweedfs.yaml` | SeaweedFS с S3-шлюзом, том — PVC `local-path` на служебной ноде; Service `NodePort` 30333; Job создания бакетов |
 | `manager.yaml` | Deployment (1 реплика, `Recreate`, служебная нода) + Service `NodePort` 30080 для API |
-| `configmap-scene-server.yaml` | Генерируется kustomize из `scripts/scene_server.py` |
-| `configmap-train-bin.yaml` | Генерируется kustomize из `scripts/python` — exec-обёртка точки входа обучения |
+| `../../scripts` | `scripts/kustomization.yaml`: ConfigMap `aura-scene-server` из `scripts/scene_server.py` и `aura-train-bin` из `scripts/python` (exec-обёртка точки входа обучения); имена без хэша |
 | `secrets.example.yaml` | `aura-s3`, `aura-db`, `aura-jwt` — шаблон, реальные значения не коммитятся. `aura-s3` хранит удалённое хранилище rclone `s3` в переменных `RCLONE_CONFIG_S3_*`: поды AURA получают его через `envFrom`, менеджер и SeaweedFS берут ключи из тех же полей |
 | `kustomization.yaml` | Сборка всего выше |
 
