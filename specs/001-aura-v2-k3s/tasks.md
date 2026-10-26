@@ -26,7 +26,7 @@
 - [x] **T015** [P] `deploy/k8s`: namespace, runtimeclass, rbac, postgres, seaweedfs (+ Job создания бакетов), secrets.example, kustomization.
 - [x] **T016** `Dockerfile` менеджера и минимальный `manager.yaml` (Deployment на служебной ноде, Service `NodePort` 30080), чтобы менеджер работал в кластере начиная с этой фазы.
 
-**Контрольная точка:** менеджер стартует в кластере, подключается к PostgreSQL и S3, видит ноды.
+**Контрольная точка:** менеджер стартует в кластере, подключается к PostgreSQL и S3, видит ноды. Пройдена 2026-10-26 на `etu-pc-3`; API и S3 доступны с машин пользователей по NodePort.
 
 ## Фаза 2. Карты и размещение [US2, US5]
 
@@ -75,7 +75,7 @@
 ## Фаза 6. Развёртывание и документация [US5]
 
 - [ ] **T060** [P] `deploy/k3s`: скрипты прототипа (`preflight`, `install-server`, `install-agent`) с меткой `aura.dev/gpu=true` и подготовкой каталогов `/var/lib/aura`.
-- [ ] **T061** [P] `manager.yaml`: probes и ресурсы (Deployment и Service — из T016).
+- [ ] **T061** [P] `manager.yaml`: probes и ресурсы (Deployment и Service — из T016); при старте менеджер ждёт PostgreSQL и S3 с повторами, а не завершается.
 - [ ] **T062** README и `API_Reference.md` в настоящем времени; раздел про NetBird Network и другие VPN.
 - [ ] **T063** Прогон `quickstart.md` на чистом кластере.
 
