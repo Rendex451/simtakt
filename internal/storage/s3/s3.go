@@ -164,6 +164,48 @@ func (c *Client) List(ctx context.Context, bucket, prefix string) ([]Object, err
 	return objs, nil
 }
 
+// ListDir возвращает один уровень под префиксом, как содержимое папки:
+// вложенные префиксы (с "/" на конце) и объекты непосредственно под ним.
+func (c *Client) ListDir(ctx context.Context, bucket, prefix string) ([]string, []Object, error) {
+	prefixes := []string{}
+	objs := []Object{}
+	p := awss3.NewListObjectsV2Paginator(c.api, &awss3.ListObjectsV2Input{
+		Bucket:    aws.String(bucket),
+		Prefix:    aws.String(prefix),
+		Delimiter: aws.String("/"),
+	})
+	for p.HasMorePages() {
+		page, err := p.NextPage(ctx)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to list s3://%s/%s: %w", bucket, prefix, err)
+		}
+		for _, cp := range page.CommonPrefixes {
+			prefixes = append(prefixes, aws.ToString(cp.Prefix))
+		}
+		for _, o := range page.Contents {
+			objs = append(objs, Object{
+				Key:          aws.ToString(o.Key),
+				Size:         aws.ToInt64(o.Size),
+				LastModified: aws.ToTime(o.LastModified),
+			})
+		}
+	}
+	return prefixes, objs, nil
+}
+
+// HasPrefix сообщает, есть ли под префиксом хотя бы один объект.
+func (c *Client) HasPrefix(ctx context.Context, bucket, prefix string) (bool, error) {
+	out, err := c.api.ListObjectsV2(ctx, &awss3.ListObjectsV2Input{
+		Bucket:  aws.String(bucket),
+		Prefix:  aws.String(prefix),
+		MaxKeys: aws.Int32(1),
+	})
+	if err != nil {
+		return false, fmt.Errorf("failed to list s3://%s/%s: %w", bucket, prefix, err)
+	}
+	return len(out.Contents) > 0, nil
+}
+
 // Delete удаляет объект; отсутствие объекта не ошибка.
 func (c *Client) Delete(ctx context.Context, bucket, key string) error {
 	if _, err := c.api.DeleteObject(ctx, &awss3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}); err != nil {
@@ -173,8 +215,10 @@ func (c *Client) Delete(ctx context.Context, bucket, key string) error {
 }
 
 // PresignPut — ссылка для загрузки объекта напрямую в S3, на PublicEndpoint.
-func (c *Client) PresignPut(ctx context.Context, bucket, key string, ttl time.Duration) (string, time.Time, error) {
-	req, err := c.presign.PresignPutObject(ctx, &awss3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)},
+// Размер входит в подпись: по ссылке загружается тело ровно size байт.
+func (c *Client) PresignPut(ctx context.Context, bucket, key string, size int64, ttl time.Duration) (string, time.Time, error) {
+	req, err := c.presign.PresignPutObject(ctx,
+		&awss3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(key), ContentLength: aws.Int64(size)},
 		awss3.WithPresignExpires(ttl))
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("failed to presign put s3://%s/%s: %w", bucket, key, err)

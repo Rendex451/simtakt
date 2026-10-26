@@ -51,6 +51,11 @@ type Allocator interface {
 	Release(id string)
 }
 
+// AssetChecker проверяет, что префиксы ассетов есть в S3 (asset.Service).
+type AssetChecker interface {
+	CheckPrefixes(ctx context.Context, prefixes []string) error
+}
+
 // EventLog — журнал событий (repository.Events).
 type EventLog interface {
 	Record(ctx context.Context, e repository.Event) error
@@ -110,6 +115,7 @@ type Service struct {
 	kube   kubernetes.Interface
 	pods   corelisters.PodLister
 	alloc  Allocator
+	assets AssetChecker
 	events EventLog
 	cfg    Config
 	now    func() time.Time
@@ -124,9 +130,9 @@ type Service struct {
 	bg sync.WaitGroup
 }
 
-func New(kube kubernetes.Interface, pods corelisters.PodLister, alloc Allocator, events EventLog, cfg Config) *Service {
+func New(kube kubernetes.Interface, pods corelisters.PodLister, alloc Allocator, assets AssetChecker, events EventLog, cfg Config) *Service {
 	return &Service{
-		kube: kube, pods: pods, alloc: alloc, events: events, cfg: cfg,
+		kube: kube, pods: pods, alloc: alloc, assets: assets, events: events, cfg: cfg,
 		now: time.Now, newID: randomID,
 		http:     &http.Client{Timeout: 5 * time.Minute},
 		sceneURL: sceneServerURL,
@@ -193,6 +199,9 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (Instance, erro
 	// имя пользователя), до того как занят слот.
 	if _, err := podspec.SessionPod(s.session(id, req, gpu.Reservation{Node: "node", GPUUUID: "GPU-0"})); err != nil {
 		return Instance{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if err := s.assets.CheckPrefixes(ctx, req.Assets); err != nil {
+		return Instance{}, err
 	}
 
 	r, d, err := s.alloc.Reserve(ctx, placement.Request{Node: req.NodeID, GPU: req.GPUID, Class: podspec.ClassSession},

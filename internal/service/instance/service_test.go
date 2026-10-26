@@ -47,6 +47,20 @@ func (m *memEvents) types(id string) []string {
 	return out
 }
 
+// memAssets — префиксы ассетов, которые есть в S3.
+type memAssets map[string]bool
+
+var errAssetMissing = errors.New("asset prefix not found")
+
+func (m memAssets) CheckPrefixes(_ context.Context, prefixes []string) error {
+	for _, p := range prefixes {
+		if !m[p] {
+			return errAssetMissing
+		}
+	}
+	return nil
+}
+
 type gpuList []gpu.Record
 
 func (g gpuList) List(context.Context) ([]gpu.Record, error) { return g, nil }
@@ -76,7 +90,7 @@ func newFixture(t *testing.T, slots int) *fixture {
 	}
 	alloc := gpu.NewAllocator(records, c.Pods(), c.Nodes(), placement.LeastLoaded{}, 10*time.Minute)
 	events := &memEvents{}
-	svc := New(kube, c.Pods(), alloc, events, Config{
+	svc := New(kube, c.Pods(), alloc, memAssets{"g1_29dof/": true, "warehouse/": true}, events, Config{
 		Namespace: "aura", IsaacSimImage: "isaac-sim:5.1.0", RcloneImage: "rclone:1.75.2",
 		IsaacSimUID: 1234, KitCacheMode: podspec.KitCachePerGPU, PodTimeout: 5 * time.Second,
 	})
@@ -205,6 +219,18 @@ func TestCreate_invalid(t *testing.T) {
 	}
 	if u := used(t, f.alloc); u["GPU-a"]+u["GPU-b"] != 0 {
 		t.Errorf("invalid requests reserved slots: %v", u)
+	}
+}
+
+func TestCreate_missingAssetPrefix(t *testing.T) {
+	f := newFixture(t, 4)
+	req := createReq("warehouse")
+	req.Assets = []string{"g1_29dof/", "no-such-prefix/"}
+	if _, err := f.svc.Create(context.Background(), req); !errors.Is(err, errAssetMissing) {
+		t.Errorf("error = %v, want the asset checker error", err)
+	}
+	if u := used(t, f.alloc); u["GPU-a"]+u["GPU-b"] != 0 {
+		t.Errorf("request with a missing asset prefix reserved slots: %v", u)
 	}
 }
 

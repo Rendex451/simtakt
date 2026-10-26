@@ -18,6 +18,7 @@ import (
 	"aura-mngr/internal/k8s"
 	"aura-mngr/internal/logger"
 	"aura-mngr/internal/repository"
+	"aura-mngr/internal/service/asset"
 	"aura-mngr/internal/service/auth"
 	"aura-mngr/internal/service/instance"
 	"aura-mngr/internal/storage/s3"
@@ -99,7 +100,8 @@ func main() {
 		os.Exit(1)
 	}
 	go nodeDiscovery.Run(ctx)
-	instances := instance.New(kube, kubeCache.Pods(), allocator, repository.NewEvents(pool), instance.Config{
+	assets := asset.New(store)
+	instances := instance.New(kube, kubeCache.Pods(), allocator, assets, repository.NewEvents(pool), instance.Config{
 		Namespace:     cfg.Namespace,
 		IsaacSimImage: cfg.IsaacSimImage,
 		RcloneImage:   cfg.RcloneImage,
@@ -149,6 +151,7 @@ func main() {
 		GPUs:      allocator,
 		Discovery: nodeDiscovery,
 		Instances: instances,
+		Assets:    assets,
 	})
 
 	slog.Info("manager started", slog.Int("port", 8080))

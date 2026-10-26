@@ -40,7 +40,10 @@ func TestPresign_usesPublicEndpoint(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, presign := range []func(context.Context, string, string, time.Duration) (string, time.Time, error){c.PresignPut, c.PresignGet} {
+			presignPut := func(ctx context.Context, bucket, key string, ttl time.Duration) (string, time.Time, error) {
+				return c.PresignPut(ctx, bucket, key, 1024, ttl)
+			}
+			for _, presign := range []func(context.Context, string, string, time.Duration) (string, time.Time, error){presignPut, c.PresignGet} {
 				raw, exp, err := presign(context.Background(), BucketAssets, "g1_29dof/pelvis.usd", 15*time.Minute)
 				if err != nil {
 					t.Fatal(err)
@@ -128,25 +131,58 @@ func TestRoundTrip(t *testing.T) {
 		t.Errorf("List(scene/) = %+v, %v; want only scene/a.usda", objs, err)
 	}
 
-	// Presigned PUT загружает объект без учётных данных клиента.
-	putURL, _, err := c.PresignPut(ctx, bucket, "upload/c.usda", time.Minute)
+	if err := c.Put(ctx, bucket, "scene/meshes/m.usd", bytes.NewReader(body), int64(len(body))); err != nil {
+		t.Fatal(err)
+	}
+	prefixes, objs, err := c.ListDir(ctx, bucket, "scene/")
+	if err != nil || len(prefixes) != 1 || prefixes[0] != "scene/meshes/" || len(objs) != 1 || objs[0].Key != "scene/a.usda" {
+		t.Errorf("ListDir(scene/) = %v, %+v, %v; want [scene/meshes/] and scene/a.usda", prefixes, objs, err)
+	}
+	prefixes, objs, err = c.ListDir(ctx, bucket, "")
+	if err != nil || len(prefixes) != 2 || len(objs) != 0 {
+		t.Errorf("ListDir(root) = %v, %+v, %v; want [other/ scene/] and no objects", prefixes, objs, err)
+	}
+	for prefix, want := range map[string]bool{"scene/": true, "scene/meshes/": true, "missing/": false} {
+		if got, err := c.HasPrefix(ctx, bucket, prefix); err != nil || got != want {
+			t.Errorf("HasPrefix(%s) = %v, %v; want %v", prefix, got, err, want)
+		}
+	}
+
+	// Presigned PUT загружает объект без учётных данных клиента; размер
+	// входит в подпись, и тело другого размера отклоняется. SeaweedFS без
+	// учётных записей подписи не проверяет, поэтому отказ ожидается только
+	// при заданных S3_TEST_ACCESS_KEY и S3_TEST_SECRET_KEY.
+	putURL, _, err := c.PresignPut(ctx, bucket, "upload/c.usda", int64(len("uploaded")), time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPut, putURL, strings.NewReader("uploaded"))
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
+	uploads := []struct {
+		body string
+		want bool
+	}{{"uploaded", true}}
+	if os.Getenv("S3_TEST_ACCESS_KEY") != "" {
+		uploads = append([]struct {
+			body string
+			want bool
+		}{{"uploaded, but longer", false}}, uploads...)
 	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("presigned PUT status = %d", resp.StatusCode)
+	for _, u := range uploads {
+		body, want := u.body, u.want
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPut, putURL, strings.NewReader(body))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if ok := resp.StatusCode == http.StatusOK; ok != want {
+			t.Errorf("presigned PUT of %d bytes: status %d, want success %v", len(body), resp.StatusCode, want)
+		}
 	}
 	getURL, _, err := c.PresignGet(ctx, bucket, "upload/c.usda", time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err = http.Get(getURL)
+	resp, err := http.Get(getURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +192,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Errorf("presigned GET = %q, want %q", got, "uploaded")
 	}
 
-	for _, k := range []string{"scene/a.usda", "other/b.usda", "upload/c.usda"} {
+	for _, k := range []string{"scene/a.usda", "scene/meshes/m.usd", "other/b.usda", "upload/c.usda"} {
 		if err := c.Delete(ctx, bucket, k); err != nil {
 			t.Error(err)
 		}

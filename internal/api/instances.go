@@ -14,6 +14,7 @@ import (
 	"aura-mngr/internal/api/response"
 	"aura-mngr/internal/gpu"
 	"aura-mngr/internal/k8s/podspec"
+	"aura-mngr/internal/service/asset"
 	"aura-mngr/internal/service/auth"
 	"aura-mngr/internal/service/instance"
 	"aura-mngr/pkg/placement"
@@ -93,7 +94,8 @@ func instanceError(w http.ResponseWriter, op string, err error) {
 		code = http.StatusBadRequest
 	case errors.Is(err, instance.ErrForbidden):
 		code = http.StatusForbidden
-	case errors.Is(err, instance.ErrNotFound), errors.Is(err, placement.ErrNodeNotFound), errors.Is(err, placement.ErrGPUNotFound):
+	case errors.Is(err, instance.ErrNotFound), errors.Is(err, placement.ErrNodeNotFound), errors.Is(err, placement.ErrGPUNotFound),
+		errors.Is(err, asset.ErrNotFound):
 		code = http.StatusNotFound
 	case errors.Is(err, placement.ErrGPUFull), errors.Is(err, placement.ErrNodeFull), errors.Is(err, gpu.ErrNodeNotReady),
 		errors.Is(err, instance.ErrNotRunning):

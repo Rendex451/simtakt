@@ -54,7 +54,7 @@
 ## Фаза 4. Ассеты и снапшоты [US3]
 
 - [x] **T040** [P] Скрипт `fetch` для init-контейнера (`chown` кэша шейдеров, ассеты под `flock`, снапшот) и его тест в контейнере rclone.
-- [ ] **T041** `service/asset`: `GET /assets`, `POST /assets/uploads` (presigned PUT).
+- [x] **T041** `service/asset`: `GET /assets`, `POST /assets/uploads` (presigned PUT).
 - [ ] **T042** `service/snapshot` поверх S3 и PostgreSQL: создание (экспорт → `config.json` и `rclone copy` через `pods/exec` в контейнер `sync`), список, получение, удаление; проверка совместимости из v1; вкладка и кнопка снапшотов в `web/index.html` (`FEATURES.snapshots`).
 - [ ] **T043** Создание инстанса из снапшота на любой ноде (init `fetch` + `--/aura/snapshotId`).
 - [ ] **T044** Разовый скрипт миграции снапшотов и пользователей из v1.

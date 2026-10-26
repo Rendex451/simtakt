@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"aura-mngr/internal/gpu"
+	"aura-mngr/internal/service/asset"
 	"aura-mngr/internal/service/auth"
 	"aura-mngr/internal/service/auth/authtest"
 	"aura-mngr/internal/service/instance"
@@ -89,7 +90,7 @@ func newInstancesServer(t *testing.T) *instancesServer {
 			CreatedAt: time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC),
 		},
 	}
-	s := &instancesServer{h: NewServer(Deps{Auth: a, Instances: fake}).Router(), fake: fake}
+	s := &instancesServer{h: NewServer(Deps{Auth: a, Instances: fake, Assets: asset.New(&fakeAssetStore{})}).Router(), fake: fake}
 	token := func(user, pass string) string {
 		u, err := a.Authenticate(ctx, user, pass)
 		if err != nil {
@@ -162,6 +163,7 @@ func TestCreateInstance_errors(t *testing.T) {
 		{placement.ErrGPUWithoutNode, http.StatusBadRequest},
 		{fmt.Errorf("%w: pc-9", placement.ErrNodeNotFound), http.StatusNotFound},
 		{placement.ErrGPUNotFound, http.StatusNotFound},
+		{fmt.Errorf("%w: no-such-prefix/", asset.ErrNotFound), http.StatusNotFound},
 		{placement.ErrGPUFull, http.StatusConflict},
 		{placement.ErrNodeFull, http.StatusConflict},
 		{gpu.ErrNodeNotReady, http.StatusConflict},

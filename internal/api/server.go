@@ -24,6 +24,7 @@ type Deps struct {
 	GPUs      GPUUsage
 	Discovery DiscoveryQueue
 	Instances Instances
+	Assets    Assets
 }
 
 type Server struct {
@@ -32,10 +33,11 @@ type Server struct {
 	gpus      GPUUsage
 	discovery DiscoveryQueue
 	instances Instances
+	assets    Assets
 }
 
 func NewServer(d Deps) *Server {
-	return &Server{auth: d.Auth, nodes: d.Nodes, gpus: d.GPUs, discovery: d.Discovery, instances: d.Instances}
+	return &Server{auth: d.Auth, nodes: d.Nodes, gpus: d.GPUs, discovery: d.Discovery, instances: d.Instances, assets: d.Assets}
 }
 
 func (s *Server) Router() http.Handler {
@@ -90,6 +92,9 @@ func (s *Server) Router() http.Handler {
 			r.Post("/script/exec", s.proxy("/script/exec"))
 			r.Post("/stream/reset", s.proxy("/stream/reset"))
 		})
+
+		r.Get("/assets", s.listAssets)
+		r.With(authapi.RequireEnv(auth.EnvDev)).Post("/assets/uploads", s.createUpload)
 	})
 	return r
 }
