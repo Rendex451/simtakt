@@ -22,6 +22,7 @@ type Deps struct {
 	Nodes     corelisters.NodeLister
 	GPUs      GPUUsage
 	Discovery DiscoveryQueue
+	Instances Instances
 }
 
 type Server struct {
@@ -29,10 +30,11 @@ type Server struct {
 	nodes     corelisters.NodeLister
 	gpus      GPUUsage
 	discovery DiscoveryQueue
+	instances Instances
 }
 
 func NewServer(d Deps) *Server {
-	return &Server{auth: d.Auth, nodes: d.Nodes, gpus: d.GPUs, discovery: d.Discovery}
+	return &Server{auth: d.Auth, nodes: d.Nodes, gpus: d.GPUs, discovery: d.Discovery, instances: d.Instances}
 }
 
 func (s *Server) Router() http.Handler {
@@ -61,6 +63,25 @@ func (s *Server) Router() http.Handler {
 		})
 
 		r.Get("/nodes", s.listNodes)
+
+		// Создание, удаление и перезапуск — с правами окружения dev, как в v1;
+		// удаление и перезапуск дополнительно — только владелец или admin.
+		r.Get("/instances", s.listInstances)
+		r.With(authapi.RequireEnv(auth.EnvDev)).Post("/instances", s.createInstance)
+		r.Route("/instances/{id}", func(r chi.Router) {
+			r.Get("/", s.getInstance)
+			r.Get("/logs", s.instanceLogs)
+			r.Get("/health", s.instanceHealth)
+			r.Group(func(r chi.Router) {
+				r.Use(authapi.RequireEnv(auth.EnvDev))
+				r.Delete("/", s.deleteInstance)
+				r.Post("/restart", s.restartInstance)
+			})
+			r.Post("/scene/load", s.proxy("/scene/load"))
+			r.Post("/scene/reset", s.proxy("/scene/reset"))
+			r.Post("/script/exec", s.proxy("/script/exec"))
+			r.Post("/stream/reset", s.proxy("/stream/reset"))
+		})
 	})
 	return r
 }

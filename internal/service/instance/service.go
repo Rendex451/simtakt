@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"regexp"
 	"sort"
 	"strconv"
@@ -113,6 +114,9 @@ type Service struct {
 	cfg    Config
 	now    func() time.Time
 	newID  func() string
+	// http и sceneURL — доступ к scene_server подов; в тестах подменяются.
+	http     *http.Client
+	sceneURL func(podIP string) string
 
 	mu      sync.Mutex
 	pending map[string]*pending
@@ -124,7 +128,9 @@ func New(kube kubernetes.Interface, pods corelisters.PodLister, alloc Allocator,
 	return &Service{
 		kube: kube, pods: pods, alloc: alloc, events: events, cfg: cfg,
 		now: time.Now, newID: randomID,
-		pending: map[string]*pending{},
+		http:     &http.Client{Timeout: 5 * time.Minute},
+		sceneURL: sceneServerURL,
+		pending:  map[string]*pending{},
 	}
 }
 

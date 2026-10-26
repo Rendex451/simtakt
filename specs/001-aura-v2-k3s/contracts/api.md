@@ -87,7 +87,7 @@
 }
 ```
 
-`status`: `creating`, `fetching` (init-контейнер), `starting`, `ready`, `restarting`, `stopped`, `failed`. *Отличие от v1:* адрес — IP пода вместо NetBird IP.
+`status`: `creating`, `fetching` (init-контейнер), `starting`, `ready`, `restarting`, `stopped`, `failed`. У `failed` (и у `creating`, если под не назначается на ноду) есть поле `reason` с причиной. `GET /instances` отдаёт `{"instances": [...]}`, как в v1. *Отличие от v1:* адрес — IP пода вместо NetBird IP.
 
 ### `DELETE /instances/{id}` — владелец или admin
 
@@ -99,7 +99,11 @@
 
 ### `GET /instances/{id}/logs?tail=N`, `GET /instances/{id}/health` — как в v1
 
+Логи — `text/plain` из `pods/log` контейнера `isaac-sim`, `tail` по умолчанию 200. `health`: `id`, `status`, `scene_server_status` (`ok` или `starting_or_offline`), `node_id`, `stream_address`.
+
 ### `POST /instances/{id}/scene/load`, `/scene/reset`, `/script/exec` — прокси как в v1
+
+Запрос уходит в `scene_server` по IP пода, его код и тело возвращаются как есть. Тело запроса — до 1 МБ (`413`). У пода ещё нет IP — `424`; `scene_server` не ответил — `502`.
 
 ### `POST /instances/{id}/stream/reset` — новое
 

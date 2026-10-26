@@ -148,6 +148,7 @@ func main() {
 		Nodes:     kubeCache.Nodes(),
 		GPUs:      allocator,
 		Discovery: nodeDiscovery,
+		Instances: instances,
 	})
 
 	slog.Info("manager started", slog.Int("port", 8080))
