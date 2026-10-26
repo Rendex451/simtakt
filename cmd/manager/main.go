@@ -79,6 +79,23 @@ func main() {
 	}
 	gpuRecords := repository.NewGPUs(pool, cfg.GPUSlots)
 	allocator := gpu.NewAllocator(gpuRecords, kubeCache.Pods(), kubeCache.Nodes(), strategy, cfg.ReservationTTL)
+
+	// Карты обнаруживаются на каждой готовой GPU-ноде: обработчик, подписанный
+	// до старта кэша, получает и ноды, которые уже есть в кластере.
+	nodeDiscovery := gpu.NewNodeDiscovery(&gpu.Discoverer{
+		Kube:      kube,
+		Namespace: cfg.Namespace,
+		Image:     cfg.IsaacSimImage,
+		Store:     gpuRecords,
+		Logs:      gpu.PodLogs(kube),
+		Timeout:   3 * time.Minute,
+		Interval:  2 * time.Second,
+	}, 5)
+	if err := kubeCache.OnNode(nodeDiscovery.Handler()); err != nil {
+		slog.Error("failed to subscribe to node events", slog.Any("error", err))
+		os.Exit(1)
+	}
+	go nodeDiscovery.Run(ctx)
 	// Резерв снимается, как только его под появился в кэше.
 	if err := kubeCache.OnPod(cache.ResourceEventHandlerFuncs{
 		AddFunc:    func(obj any) { observePod(allocator, obj) },
