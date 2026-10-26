@@ -1,0 +1,498 @@
+package instance
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"aura-mngr/internal/gpu"
+	"aura-mngr/internal/k8s/podspec"
+	"aura-mngr/internal/repository"
+	"aura-mngr/pkg/placement"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/client-go/kubernetes"
+	corelisters "k8s.io/client-go/listers/core/v1"
+)
+
+var (
+	ErrNotFound  = errors.New("instance not found")
+	ErrForbidden = errors.New("only the owner or an admin may change this instance")
+	ErrInvalid   = errors.New("invalid instance request")
+	// ErrNotRunning — у инстанса нет пода, перезапускать нечего.
+	ErrNotRunning = errors.New("instance has no pod")
+)
+
+var (
+	// Имя — как в v1, и оканчивается буквой или цифрой: оно хранится в метке.
+	namePattern       = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9_.-]{0,47}[A-Za-z0-9])?$`)
+	assetPattern      = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*/$`)
+	snapshotIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+)
+
+// Allocator резервирует слоты карт (gpu.Allocator).
+type Allocator interface {
+	Reserve(ctx context.Context, req placement.Request, w placement.Workload) (gpu.Reservation, placement.Decision, error)
+	Hold(p *corev1.Pod) (gpu.Reservation, error)
+	Release(id string)
+}
+
+// EventLog — журнал событий (repository.Events).
+type EventLog interface {
+	Record(ctx context.Context, e repository.Event) error
+}
+
+type Config struct {
+	Namespace     string
+	IsaacSimImage string
+	RcloneImage   string
+	IsaacSimUID   int
+	KitCacheMode  string
+	// PodTimeout — сколько ждать удаления старого пода при перезапуске.
+	PodTimeout time.Duration
+}
+
+// Actor — пользователь, от имени которого выполняется действие.
+type Actor struct {
+	Username string
+	Admin    bool
+}
+
+type CreateRequest struct {
+	Name       string
+	Env        string
+	Owner      string
+	NodeID     string
+	GPUID      string
+	SnapshotID string
+	Assets     []string
+	Restart    string
+}
+
+// Instance — инстанс, каким его отдаёт API.
+type Instance struct {
+	ID         string
+	Name       string
+	Env        string
+	Owner      string
+	Status     string
+	Reason     string
+	Node       string
+	GPUUUID    string
+	GPUIndex   int
+	PodIP      string
+	SnapshotID string
+	Restarts   int32
+	CreatedAt  time.Time
+}
+
+// pending — инстанс, у которого ещё нет пода в кэше: под создаётся или его
+// создание не удалось.
+type pending struct {
+	inst Instance
+}
+
+type Service struct {
+	kube   kubernetes.Interface
+	pods   corelisters.PodLister
+	alloc  Allocator
+	events EventLog
+	cfg    Config
+	now    func() time.Time
+	newID  func() string
+
+	mu      sync.Mutex
+	pending map[string]*pending
+
+	bg sync.WaitGroup
+}
+
+func New(kube kubernetes.Interface, pods corelisters.PodLister, alloc Allocator, events EventLog, cfg Config) *Service {
+	return &Service{
+		kube: kube, pods: pods, alloc: alloc, events: events, cfg: cfg,
+		now: time.Now, newID: randomID,
+		pending: map[string]*pending{},
+	}
+}
+
+func randomID() string {
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func validate(req CreateRequest) error {
+	var errs []error
+	if !namePattern.MatchString(req.Name) {
+		errs = append(errs, fmt.Errorf("name %q must match %s", req.Name, namePattern))
+	}
+	if req.Env != "dev" && req.Env != "prod" {
+		errs = append(errs, fmt.Errorf(`env must be "dev" or "prod", got %q`, req.Env))
+	}
+	if req.SnapshotID != "" && !snapshotIDPattern.MatchString(req.SnapshotID) {
+		errs = append(errs, fmt.Errorf("snapshot_id %q must match %s", req.SnapshotID, snapshotIDPattern))
+	}
+	seen := map[string]bool{}
+	for _, a := range req.Assets {
+		if !assetPattern.MatchString(a) || strings.Contains("/"+a, "/../") || strings.Contains("/"+a, "/./") {
+			errs = append(errs, fmt.Errorf("asset prefix %q must be a relative path ending with /", a))
+		}
+		if seen[a] {
+			errs = append(errs, fmt.Errorf("asset prefix %q is listed twice", a))
+		}
+		seen[a] = true
+	}
+	if req.Restart != "" && req.Restart != podspec.RestartOnFailure && req.Restart != podspec.RestartAlways {
+		errs = append(errs, fmt.Errorf("restart must be %q or %q, got %q", podspec.RestartOnFailure, podspec.RestartAlways, req.Restart))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	return nil
+}
+
+func (s *Service) session(id string, req CreateRequest, r gpu.Reservation) podspec.Session {
+	return podspec.Session{
+		Namespace: s.cfg.Namespace, ID: id, Name: req.Name, Env: req.Env, Owner: req.Owner,
+		Node: r.Node, GPUUUID: r.GPUUUID, GPUIndex: r.GPUIndex,
+		SnapshotID: req.SnapshotID, Assets: req.Assets, Restart: req.Restart,
+		CreatedAt:     s.now(),
+		IsaacSimImage: s.cfg.IsaacSimImage, RcloneImage: s.cfg.RcloneImage,
+		IsaacSimUID: s.cfg.IsaacSimUID, KitCacheMode: s.cfg.KitCacheMode,
+	}
+}
+
+// Create резервирует карту и сразу возвращает инстанс в статусе creating;
+// под создаётся в фоне (FR-002).
+func (s *Service) Create(ctx context.Context, req CreateRequest) (Instance, error) {
+	if err := validate(req); err != nil {
+		return Instance{}, err
+	}
+	id := s.uniqueID()
+
+	// Пробная сборка пода ловит значения, недопустимые в метках (например,
+	// имя пользователя), до того как занят слот.
+	if _, err := podspec.SessionPod(s.session(id, req, gpu.Reservation{Node: "node", GPUUUID: "GPU-0"})); err != nil {
+		return Instance{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+
+	r, d, err := s.alloc.Reserve(ctx, placement.Request{Node: req.NodeID, GPU: req.GPUID, Class: podspec.ClassSession},
+		placement.Workload{Kind: podspec.KindInstance, ID: id, Name: req.Name, Class: podspec.ClassSession})
+	if err != nil {
+		return Instance{}, err
+	}
+	sess := s.session(id, req, r)
+	pod, err := podspec.SessionPod(sess)
+	if err != nil {
+		s.alloc.Release(id)
+		return Instance{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	s.record(repository.Event{Kind: podspec.KindInstance, ObjectID: id, Type: "reserved", Node: r.Node, GPUUUID: r.GPUUUID,
+		Payload: decisionPayload(d, req)})
+
+	inst := Instance{
+		ID: id, Name: req.Name, Env: req.Env, Owner: req.Owner, Status: StatusCreating,
+		Node: r.Node, GPUUUID: r.GPUUUID, GPUIndex: r.GPUIndex, SnapshotID: req.SnapshotID, CreatedAt: sess.CreatedAt,
+	}
+	s.mu.Lock()
+	s.pending[id] = &pending{inst: inst}
+	s.mu.Unlock()
+
+	s.bg.Add(1)
+	go func() {
+		defer s.bg.Done()
+		s.createPod(inst, pod)
+	}()
+	slog.Info("instance creation started", slog.String("instance_id", id), slog.String("node", r.Node), slog.String("gpu_uuid", r.GPUUUID))
+	return inst, nil
+}
+
+func (s *Service) uniqueID() string {
+	for {
+		id := s.newID()
+		s.mu.Lock()
+		_, busy := s.pending[id]
+		s.mu.Unlock()
+		if !busy && s.podOf(id) == nil {
+			return id
+		}
+	}
+}
+
+func decisionPayload(d placement.Decision, req CreateRequest) map[string]any {
+	candidates := make([]map[string]any, 0, len(d.Candidates))
+	for _, c := range d.Candidates {
+		candidates = append(candidates, map[string]any{"node": c.Node, "uuid": c.UUID, "index": c.Index, "used": c.Used(), "slots": c.Slots})
+	}
+	return map[string]any{
+		"strategy":   d.Strategy,
+		"request":    map[string]string{"node_id": req.NodeID, "gpu_id": req.GPUID},
+		"candidates": candidates,
+		"chosen":     d.GPU.UUID,
+	}
+}
+
+// createPod создаёт под; при ошибке снимает резерв и оставляет инстанс в
+// failed с причиной.
+func (s *Service) createPod(inst Instance, pod *corev1.Pod) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if _, err := s.kube.CoreV1().Pods(s.cfg.Namespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+		s.alloc.Release(inst.ID)
+		s.fail(inst.ID, fmt.Sprintf("failed to create pod: %v", err))
+		slog.Error("failed to create instance pod", slog.String("instance_id", inst.ID), slog.Any("error", err))
+		return
+	}
+	s.record(repository.Event{Kind: podspec.KindInstance, ObjectID: inst.ID, Type: "created", Node: inst.Node, GPUUUID: inst.GPUUUID,
+		Payload: map[string]any{"pod": pod.Name}})
+}
+
+func (s *Service) fail(id, reason string) {
+	s.mu.Lock()
+	var inst Instance
+	if p, ok := s.pending[id]; ok {
+		p.inst.Status, p.inst.Reason = StatusFailed, reason
+		inst = p.inst
+	}
+	s.mu.Unlock()
+	s.record(repository.Event{Kind: podspec.KindInstance, ObjectID: id, Type: StatusFailed, Node: inst.Node, GPUUUID: inst.GPUUUID,
+		Payload: map[string]any{"reason": reason}})
+}
+
+// record пишет событие в фоне: журнал не задерживает ответ API.
+func (s *Service) record(e repository.Event) {
+	s.bg.Add(1)
+	go func() {
+		defer s.bg.Done()
+		s.write(e)
+	}()
+}
+
+func (s *Service) write(e repository.Event) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := s.events.Record(ctx, e); err != nil {
+		slog.Warn("failed to record event", slog.Any("error", err))
+	}
+}
+
+var instanceSelector = labels.SelectorFromSet(labels.Set{podspec.LabelKind: podspec.KindInstance})
+
+func (s *Service) podOf(id string) *corev1.Pod {
+	pods, err := s.pods.Pods(s.cfg.Namespace).List(labels.SelectorFromSet(labels.Set{podspec.LabelKind: podspec.KindInstance, podspec.LabelID: id}))
+	if err != nil || len(pods) == 0 {
+		return nil
+	}
+	// При перезапуске старый и новый под могут недолго существовать вместе
+	// под одним именем; берётся неудаляемый.
+	for _, p := range pods {
+		if p.DeletionTimestamp == nil {
+			return p
+		}
+	}
+	return pods[0]
+}
+
+func fromPod(p *corev1.Pod) Instance {
+	st := PodStatus(p)
+	idx, _ := strconv.Atoi(p.Annotations[podspec.AnnotationGPUIndex])
+	created, _ := time.Parse(time.RFC3339, p.Annotations[podspec.AnnotationCreatedAt])
+	return Instance{
+		ID: p.Labels[podspec.LabelID], Name: p.Labels[podspec.LabelName], Env: p.Labels[podspec.LabelEnv], Owner: p.Labels[podspec.LabelOwner],
+		Status: st.Status, Reason: st.Reason, Restarts: st.Restarts, PodIP: st.PodIP,
+		Node: p.Spec.NodeSelector[corev1.LabelHostname], GPUUUID: p.Annotations[podspec.AnnotationGPUUUID], GPUIndex: idx,
+		SnapshotID: p.Annotations[podspec.AnnotationSnapshot], CreatedAt: created,
+	}
+}
+
+// List — все инстансы: поды из кэша и инстансы, чей под ещё не появился.
+func (s *Service) List(context.Context) ([]Instance, error) {
+	pods, err := s.pods.Pods(s.cfg.Namespace).List(instanceSelector)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list instance pods: %w", err)
+	}
+	byID := map[string]Instance{}
+	for _, p := range pods {
+		inst := fromPod(p)
+		if prev, ok := byID[inst.ID]; ok && p.DeletionTimestamp != nil && prev.Status != StatusStopped {
+			continue
+		}
+		byID[inst.ID] = inst
+	}
+	s.mu.Lock()
+	for id, p := range s.pending {
+		if _, ok := byID[id]; ok {
+			delete(s.pending, id) // под появился в кэше
+			continue
+		}
+		byID[id] = p.inst
+	}
+	s.mu.Unlock()
+
+	out := make([]Instance, 0, len(byID))
+	for _, inst := range byID {
+		out = append(out, inst)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].CreatedAt.Before(out[j].CreatedAt)
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
+}
+
+func (s *Service) Get(_ context.Context, id string) (Instance, error) {
+	if p := s.podOf(id); p != nil {
+		s.mu.Lock()
+		delete(s.pending, id)
+		s.mu.Unlock()
+		return fromPod(p), nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p, ok := s.pending[id]; ok {
+		return p.inst, nil
+	}
+	return Instance{}, fmt.Errorf("%w: %s", ErrNotFound, id)
+}
+
+// Pod — под инстанса из кэша (для логов и прокси к scene_server).
+func (s *Service) Pod(id string) (*corev1.Pod, error) {
+	if p := s.podOf(id); p != nil {
+		return p, nil
+	}
+	return nil, fmt.Errorf("%w: %s", ErrNotFound, id)
+}
+
+func mayChange(inst Instance, a Actor) bool {
+	return a.Admin || (a.Username != "" && a.Username == inst.Owner)
+}
+
+// Delete удаляет под инстанса. Удалить может владелец или admin.
+func (s *Service) Delete(ctx context.Context, id string, a Actor) error {
+	inst, err := s.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !mayChange(inst, a) {
+		return ErrForbidden
+	}
+	s.mu.Lock()
+	delete(s.pending, id)
+	s.mu.Unlock()
+	s.alloc.Release(id)
+
+	if p := s.podOf(id); p != nil {
+		if err := s.kube.CoreV1().Pods(s.cfg.Namespace).Delete(ctx, p.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("failed to delete pod of %s: %w", id, err)
+		}
+	}
+	s.record(repository.Event{Kind: podspec.KindInstance, ObjectID: id, Type: "deleted", Node: inst.Node, GPUUUID: inst.GPUUUID,
+		Payload: map[string]any{"by": a.Username}})
+	slog.Info("instance deleted", slog.String("instance_id", id), slog.String("by", a.Username))
+	return nil
+}
+
+// Restart пересоздаёт под инстанса с той же спецификацией на той же карте.
+// IP пода и адрес стрима меняются. Слот карты держится всё время пересоздания.
+func (s *Service) Restart(ctx context.Context, id string, a Actor) error {
+	old := s.podOf(id)
+	if old == nil {
+		if _, err := s.Get(ctx, id); err != nil {
+			return err
+		}
+		return ErrNotRunning
+	}
+	inst := fromPod(old)
+	if !mayChange(inst, a) {
+		return ErrForbidden
+	}
+	if _, err := s.alloc.Hold(old); err != nil {
+		return fmt.Errorf("failed to hold gpu slot of %s: %w", id, err)
+	}
+	fresh := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: old.Name, Namespace: old.Namespace,
+			Labels: old.Labels, Annotations: old.Annotations,
+		},
+		Spec: *old.Spec.DeepCopy(),
+	}
+	// Назначение на ноду делает планировщик по nodeSelector.
+	fresh.Spec.NodeName = ""
+
+	s.record(repository.Event{Kind: podspec.KindInstance, ObjectID: id, Type: "restarting", Node: inst.Node, GPUUUID: inst.GPUUUID,
+		Payload: map[string]any{"by": a.Username, "old_pod_ip": inst.PodIP}})
+	s.bg.Add(1)
+	go func() {
+		defer s.bg.Done()
+		if err := s.recreate(old, fresh); err != nil {
+			s.alloc.Release(id)
+			slog.Error("failed to restart instance", slog.String("instance_id", id), slog.Any("error", err))
+			s.record(repository.Event{Kind: podspec.KindInstance, ObjectID: id, Type: StatusFailed, Node: inst.Node, GPUUUID: inst.GPUUUID,
+				Payload: map[string]any{"reason": err.Error()}})
+		}
+	}()
+	return nil
+}
+
+func (s *Service) recreate(old, fresh *corev1.Pod) error {
+	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.PodTimeout+time.Minute)
+	defer cancel()
+	pods := s.kube.CoreV1().Pods(old.Namespace)
+	if err := pods.Delete(ctx, old.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &old.UID}}); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("failed to delete old pod: %w", err)
+	}
+	if err := wait.PollUntilContextTimeout(ctx, time.Second, s.cfg.PodTimeout, true, func(ctx context.Context) (bool, error) {
+		_, err := pods.Get(ctx, old.Name, metav1.GetOptions{})
+		return apierrors.IsNotFound(err), nil
+	}); err != nil {
+		return fmt.Errorf("old pod was not deleted: %w", err)
+	}
+	if _, err := pods.Create(ctx, fresh, metav1.CreateOptions{}); err != nil {
+		return fmt.Errorf("failed to create new pod: %w", err)
+	}
+	return nil
+}
+
+// OnPodUpdate пишет в журнал смену статуса инстанса. Вызывается из
+// обработчика событий informer подов.
+func (s *Service) OnPodUpdate(oldPod, newPod *corev1.Pod) {
+	if newPod.Labels[podspec.LabelKind] != podspec.KindInstance {
+		return
+	}
+	before, after := PodStatus(oldPod), PodStatus(newPod)
+	if before.Status == after.Status && before.Restarts == after.Restarts {
+		return
+	}
+	payload := map[string]any{"from": before.Status, "restarts": after.Restarts}
+	if after.Reason != "" {
+		payload["reason"] = after.Reason
+	}
+	if after.PodIP != "" {
+		payload["pod_ip"] = after.PodIP
+	}
+	// Обработчик informer не ждёт записи и не учитывается в s.bg: он
+	// вызывается из горутины informer, независимо от запросов API.
+	go s.write(repository.Event{
+		Kind: podspec.KindInstance, ObjectID: newPod.Labels[podspec.LabelID], Type: after.Status,
+		Node: newPod.Spec.NodeSelector[corev1.LabelHostname], GPUUUID: newPod.Annotations[podspec.AnnotationGPUUUID],
+		Payload: payload,
+	})
+}
+
+// wait ждёт фоновые операции (для тестов).
+func (s *Service) wait() { s.bg.Wait() }

@@ -43,7 +43,7 @@
 
 - [x] **T030** [P] `internal/k8s/podspec.SessionPod`: под по `contracts/workloads.md`; тесты на метки, аннотации, Downward API, `restartPolicy`, тома для режимов кэша, аргументы снапшота и корня ассетов, probes; под без карты не строится.
 - [x] **T031** [P] Вычисление статуса инстанса из пода (чистая функция): `creating`, `fetching`, `starting`, `ready`, `restarting`, `stopped`, `failed`; `StartError` (неверный UUID карты) → `failed` с причиной; тесты.
-- [ ] **T032** `service/instance`: create (синхронный `id` + фон), list, get, delete, restart поверх k8s и allocator; события в `events`.
+- [x] **T032** `service/instance`: create (синхронный `id` + фон), list, get, delete, restart поверх k8s и allocator; события в `events`.
 - [ ] **T033** Прокси `scene/load`, `scene/reset`, `script/exec`, `stream/reset` по IP пода; логи из `pods/log`; `health`.
 - [x] **T034** [P] `scripts/scene_server.py`: эндпоинты `/stream/status` и `/stream/reset` из прототипа + тесты на заглушках; ConfigMap генерируется kustomize.
 - [ ] **T035** Хендлеры `/instances` по `contracts/api.md`, права и окружения как в v1.

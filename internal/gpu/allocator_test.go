@@ -295,3 +295,73 @@ func TestAllocator_usageIncludesUnavailableGPUs(t *testing.T) {
 		t.Errorf("usage = %v", got)
 	}
 }
+
+// Перезапуск инстанса: слот держится, пока старый под удаляется, а новый
+// ещё не создан, и не считается дважды.
+func TestAllocator_holdForRestart(t *testing.T) {
+	old := auraPod("inst1", "GPU-a", corev1.PodRunning)
+	old.UID = "uid-old"
+	old.Spec.NodeSelector = map[string]string{corev1.LabelHostname: "pc-6"}
+	e := newEnv(t, []Record{record("pc-6", 0, "GPU-a", 1, StateActive)}, []*corev1.Node{readyNode("pc-6", true)}, old)
+	ctx := context.Background()
+
+	r, err := e.alloc.Hold(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.GPUUUID != "GPU-a" || r.Node != "pc-6" || r.Workload.ID != "inst1" {
+		t.Errorf("Hold = %+v", r)
+	}
+	if got := used(t, e.alloc)["GPU-a"]; got != 1 {
+		t.Errorf("used while old pod exists = %d, want 1", got)
+	}
+	// Событие по старому поду не снимает резерв.
+	e.alloc.ObservePod(old)
+
+	// Старый под удалён: слот по-прежнему занят резервом.
+	if err := e.pods.Delete(old); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.alloc.Reserve(ctx, placement.Request{}, placement.Workload{ID: "other"}); !errors.Is(err, placement.ErrNoCapacity) {
+		t.Errorf("another workload took the held slot: %v", err)
+	}
+
+	// Новый под с тем же ID снимает резерв.
+	fresh := auraPod("inst1", "GPU-a", corev1.PodPending)
+	fresh.UID = "uid-new"
+	if err := e.pods.Add(fresh); err != nil {
+		t.Fatal(err)
+	}
+	if got := used(t, e.alloc)["GPU-a"]; got != 1 {
+		t.Errorf("used with the new pod = %d, want 1", got)
+	}
+	e.alloc.ObservePod(fresh)
+	e.alloc.mu.Lock()
+	_, still := e.alloc.reserved["inst1"]
+	e.alloc.mu.Unlock()
+	if still {
+		t.Error("reservation is not released by the new pod")
+	}
+}
+
+func TestAllocator_holdReplacesCreationReservation(t *testing.T) {
+	e := newEnv(t, []Record{record("pc-6", 0, "GPU-a", 1, StateActive)}, []*corev1.Node{readyNode("pc-6", true)})
+	if _, _, err := e.alloc.Reserve(context.Background(), placement.Request{}, placement.Workload{ID: "inst1"}); err != nil {
+		t.Fatal(err)
+	}
+	// Под появился в кэше, а обработчик ещё не снял резерв создания.
+	p := auraPod("inst1", "GPU-a", corev1.PodRunning)
+	p.UID = "uid-1"
+	if err := e.pods.Add(p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.alloc.Hold(p); err != nil {
+		t.Fatalf("Hold after creation = %v", err)
+	}
+	if _, err := e.alloc.Hold(p); err == nil {
+		t.Error("second Hold during a restart was accepted")
+	}
+	if got := used(t, e.alloc)["GPU-a"]; got != 1 {
+		t.Errorf("used = %d, want 1", got)
+	}
+}

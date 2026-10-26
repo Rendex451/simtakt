@@ -15,6 +15,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/types"
 	corelisters "k8s.io/client-go/listers/core/v1"
 )
 
@@ -33,6 +34,11 @@ type Reservation struct {
 	GPUUUID  string
 	GPUIndex int
 	Expires  time.Time
+	// ReplacesPod — UID пода, который пересоздаётся на той же карте. Пока
+	// резерв есть, этот под слота не занимает: его занимает резерв, и слот
+	// не уходит другой нагрузке, пока старый под удаляется, а новый ещё не
+	// создан.
+	ReplacesPod types.UID
 }
 
 // Allocator выбирает карту для новой нагрузки и резервирует на ней слот.
@@ -110,7 +116,38 @@ func (a *Allocator) ObservePod(p *corev1.Pod) {
 	if id == "" || p.Annotations[podspec.AnnotationGPUUUID] == "" {
 		return
 	}
-	a.Release(id)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if r, ok := a.reserved[id]; ok && r.ReplacesPod != p.UID {
+		delete(a.reserved, id)
+	}
+}
+
+// Hold занимает слот на карте пода p, который будет пересоздан с тем же ID
+// нагрузки (перезапуск инстанса). Слот держится, пока не появится новый под,
+// и снимается по Release или TTL.
+func (a *Allocator) Hold(p *corev1.Pod) (Reservation, error) {
+	uuid := p.Annotations[podspec.AnnotationGPUUUID]
+	if uuid == "" {
+		return Reservation{}, fmt.Errorf("pod %s has no gpu annotation", p.Name)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	w := workloadOf(p)
+	// Резерв создания мог ещё не сняться: обработчик informer вызывается
+	// после обновления кэша. Под уже есть, и такой резерв заменяется.
+	if prev, ok := a.reserved[w.ID]; ok && prev.ReplacesPod != "" {
+		return Reservation{}, fmt.Errorf("workload %s is already being recreated", w.ID)
+	}
+	r := Reservation{
+		Workload:    w,
+		Node:        p.Spec.NodeSelector[corev1.LabelHostname],
+		GPUUUID:     uuid,
+		Expires:     a.now().Add(a.ttl),
+		ReplacesPod: p.UID,
+	}
+	a.reserved[w.ID] = r
+	return r, nil
 }
 
 // State — карты, доступные для размещения, с текущей занятостью.
@@ -168,10 +205,20 @@ func (a *Allocator) state(ctx context.Context) (snapshot, error) {
 	if err != nil {
 		return snapshot{}, fmt.Errorf("failed to list pods: %w", err)
 	}
+	replaced := map[types.UID]bool{}
+	for _, r := range a.reserved {
+		if r.ReplacesPod != "" {
+			replaced[r.ReplacesPod] = true
+		}
+	}
 	seen := map[string]bool{}
 	for _, p := range pods {
 		uuid := p.Annotations[podspec.AnnotationGPUUUID]
 		if uuid == "" || p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
+			continue
+		}
+		// Слот пересоздаваемого пода считается по его резерву.
+		if replaced[p.UID] {
 			continue
 		}
 		w := workloadOf(p)

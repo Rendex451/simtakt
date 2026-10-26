@@ -19,6 +19,7 @@ import (
 	"aura-mngr/internal/logger"
 	"aura-mngr/internal/repository"
 	"aura-mngr/internal/service/auth"
+	"aura-mngr/internal/service/instance"
 	"aura-mngr/internal/storage/s3"
 	"aura-mngr/pkg/placement"
 )
@@ -98,10 +99,26 @@ func main() {
 		os.Exit(1)
 	}
 	go nodeDiscovery.Run(ctx)
-	// Резерв снимается, как только его под появился в кэше.
+	instances := instance.New(kube, kubeCache.Pods(), allocator, repository.NewEvents(pool), instance.Config{
+		Namespace:     cfg.Namespace,
+		IsaacSimImage: cfg.IsaacSimImage,
+		RcloneImage:   cfg.RcloneImage,
+		IsaacSimUID:   cfg.IsaacSimUID,
+		KitCacheMode:  cfg.KitCacheMode,
+		PodTimeout:    2 * time.Minute,
+	})
+	// Резерв снимается, как только его под появился в кэше; смена статуса
+	// инстанса пишется в журнал событий.
 	if err := kubeCache.OnPod(cache.ResourceEventHandlerFuncs{
-		AddFunc:    func(obj any) { observePod(allocator, obj) },
-		UpdateFunc: func(_, obj any) { observePod(allocator, obj) },
+		AddFunc: func(obj any) { observePod(allocator, obj) },
+		UpdateFunc: func(oldObj, newObj any) {
+			observePod(allocator, newObj)
+			oldPod, ok1 := oldObj.(*corev1.Pod)
+			newPod, ok2 := newObj.(*corev1.Pod)
+			if ok1 && ok2 {
+				instances.OnPodUpdate(oldPod, newPod)
+			}
+		},
 	}); err != nil {
 		slog.Error("failed to subscribe to pod events", slog.Any("error", err))
 		os.Exit(1)
