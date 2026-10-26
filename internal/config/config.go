@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"aura-mngr/pkg/placement"
 )
 
 // Режимы кэша шейдеров (FR-045).
@@ -15,9 +17,6 @@ const (
 	KitCachePerGPU      = "per-gpu"
 	KitCachePerInstance = "per-instance"
 )
-
-// Стратегии размещения, которые реализует pkg/placement.
-const StrategyLeastLoaded = "least-loaded"
 
 type Config struct {
 	Namespace string
@@ -71,7 +70,7 @@ func load(getenv func(string) string) (*Config, error) {
 		IsaacSimImage:     str("ISAAC_SIM_IMAGE", "nvcr.io/nvidia/isaac-sim:5.1.0"),
 		IsaacLabImage:     str("ISAAC_LAB_IMAGE", "nvcr.io/nvidia/isaac-lab:2.3.2"),
 		RcloneImage:       str("RCLONE_IMAGE", "rclone/rclone:1.75.2"),
-		PlacementStrategy: str("PLACEMENT_STRATEGY", StrategyLeastLoaded),
+		PlacementStrategy: str("PLACEMENT_STRATEGY", placement.LeastLoaded{}.Name()),
 		KitCacheMode:      str("KIT_CACHE_MODE", KitCachePerGPU),
 		S3Endpoint:        str("S3_ENDPOINT", ""),
 		S3PublicEndpoint:  str("S3_PUBLIC_ENDPOINT", ""),
@@ -108,8 +107,8 @@ func load(getenv func(string) string) (*Config, error) {
 		}
 	}
 
-	if cfg.PlacementStrategy != StrategyLeastLoaded {
-		errs = append(errs, fmt.Errorf("PLACEMENT_STRATEGY must be %q, got %q", StrategyLeastLoaded, cfg.PlacementStrategy))
+	if _, err := placement.New(cfg.PlacementStrategy); err != nil {
+		errs = append(errs, fmt.Errorf("PLACEMENT_STRATEGY: %w", err))
 	}
 	if cfg.KitCacheMode != KitCachePerGPU && cfg.KitCacheMode != KitCachePerInstance {
 		errs = append(errs, fmt.Errorf("KIT_CACHE_MODE must be %q or %q, got %q", KitCachePerGPU, KitCachePerInstance, cfg.KitCacheMode))

@@ -69,7 +69,7 @@ deploy/
 
 1. Хендлер проверяет права, валидирует имя, `node_id`/`gpu_id`, `snapshot_id`, `assets`.
 2. Генерируется `id` (8 hex, как в v1).
-3. `gpu.Allocator.Reserve(req)` под мьютексом: собирает состояние карт (учёт + поды + резервы), применяет режим размещения и стратегию, создаёт резерв с TTL. Ошибки: `ErrNoCapacity` → 429, `ErrGPUFull` → 409, `ErrNodeNotFound`/`ErrGPUNotFound` → 404.
+3. `gpu.Allocator.Reserve(req)` под мьютексом: собирает состояние карт (учёт + поды + резервы), применяет режим размещения и стратегию, создаёт резерв с TTL. Ошибки: `ErrNoCapacity` → 429, `ErrGPUFull`/`ErrNodeFull` → 409, `ErrNodeNotFound`/`ErrGPUNotFound` → 404, `ErrGPUWithoutNode` → 400.
 4. Ответ `201` с `id`, нодой и картой; дальше — в фоновой горутине.
 5. `podspec.SessionPod(...)` строит под (см. `contracts/workloads.md`), создание через API.
 6. Резерв снимается, когда informer видит под с этой аннотацией, или при ошибке создания; по TTL — страховка.
