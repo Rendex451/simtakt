@@ -61,6 +61,25 @@ func (m memAssets) CheckPrefixes(_ context.Context, prefixes []string) error {
 	return nil
 }
 
+// memSnapshots — снапшоты по id; ошибка задаётся для всех.
+type memSnapshots struct {
+	byID map[string]SnapshotInfo
+	err  error
+}
+
+var errSnapshotMissing = errors.New("snapshot not found")
+
+func (m *memSnapshots) Lookup(_ context.Context, sid string) (SnapshotInfo, error) {
+	if m.err != nil {
+		return SnapshotInfo{}, m.err
+	}
+	info, ok := m.byID[sid]
+	if !ok {
+		return SnapshotInfo{}, errSnapshotMissing
+	}
+	return info, nil
+}
+
 type gpuList []gpu.Record
 
 func (g gpuList) List(context.Context) ([]gpu.Record, error) { return g, nil }
@@ -90,7 +109,13 @@ func newFixture(t *testing.T, slots int) *fixture {
 	}
 	alloc := gpu.NewAllocator(records, c.Pods(), c.Nodes(), placement.LeastLoaded{}, 10*time.Minute)
 	events := &memEvents{}
-	svc := New(kube, c.Pods(), alloc, memAssets{"g1_29dof/": true, "warehouse/": true}, events, Config{
+	snaps := &memSnapshots{byID: map[string]SnapshotInfo{
+		"warehouse-v3": {Name: "v1-baseline", Env: "dev", Assets: []string{"warehouse/"}},
+		"prod-scene":   {Name: "prod-scene", Env: "prod"},
+		"bad-name":     {Name: "has space", Env: "dev"},
+		"older-minor":  {Name: "older", Env: "dev", Warning: "minor version mismatch"},
+	}}
+	svc := New(kube, c.Pods(), alloc, memAssets{"g1_29dof/": true, "warehouse/": true}, snaps, events, Config{
 		Namespace: "aura", IsaacSimImage: "isaac-sim:5.1.0", RcloneImage: "rclone:1.75.2",
 		IsaacSimUID: 1234, KitCacheMode: podspec.KitCachePerGPU, PodTimeout: 5 * time.Second,
 	})
@@ -219,6 +244,76 @@ func TestCreate_invalid(t *testing.T) {
 	}
 	if u := used(t, f.alloc); u["GPU-a"]+u["GPU-b"] != 0 {
 		t.Errorf("invalid requests reserved slots: %v", u)
+	}
+}
+
+func TestCreate_fromSnapshot(t *testing.T) {
+	tests := []struct {
+		name        string
+		req         CreateRequest
+		wantErr     error
+		wantName    string
+		wantEnv     string
+		wantAssets  string
+		wantWarning bool
+	}{
+		{"fields from snapshot", CreateRequest{Owner: "dev1", SnapshotID: "warehouse-v3"},
+			nil, "v1-baseline", "dev", `["warehouse/"]`, false},
+		{"request overrides snapshot", CreateRequest{Name: "copy-2", Env: "prod", Admin: true, Owner: "admin", SnapshotID: "warehouse-v3", Assets: []string{"g1_29dof/"}},
+			nil, "copy-2", "prod", `["g1_29dof/"]`, false},
+		{"prod snapshot by admin", CreateRequest{Owner: "admin", Admin: true, SnapshotID: "prod-scene"},
+			nil, "prod-scene", "prod", "", false},
+		{"prod snapshot by developer", CreateRequest{Owner: "dev1", SnapshotID: "prod-scene"},
+			ErrProdRequiresAdmin, "", "", "", false},
+		{"prod snapshot as dev by developer", CreateRequest{Owner: "dev1", Env: "dev", SnapshotID: "prod-scene"},
+			nil, "prod-scene", "dev", "", false},
+		{"snapshot name is not an instance name", CreateRequest{Owner: "dev1", SnapshotID: "bad-name"},
+			ErrInvalid, "", "", "", false},
+		{"snapshot name overridden", CreateRequest{Name: "fine", Owner: "dev1", SnapshotID: "bad-name"},
+			nil, "fine", "dev", "", false},
+		{"minor version mismatch", CreateRequest{Owner: "dev1", SnapshotID: "older-minor"},
+			nil, "older", "dev", "", true},
+		{"missing snapshot", CreateRequest{Name: "x", Owner: "dev1", SnapshotID: "nope"},
+			errSnapshotMissing, "", "", "", false},
+		{"invalid snapshot id", CreateRequest{Name: "x", Owner: "dev1", SnapshotID: "../x"},
+			ErrInvalid, "", "", "", false},
+		{"no env defaults to dev", CreateRequest{Name: "x", Owner: "dev1"},
+			nil, "x", "dev", "", false},
+		{"prod by developer", CreateRequest{Name: "x", Env: "prod", Owner: "dev1"},
+			ErrProdRequiresAdmin, "", "", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t, 4)
+			ctx := context.Background()
+			inst, err := f.svc.Create(ctx, tt.req)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("error = %v, want %v", err, tt.wantErr)
+			}
+			if err != nil {
+				if u := used(t, f.alloc); u["GPU-a"]+u["GPU-b"] != 0 {
+					t.Errorf("rejected request reserved slots: %v", u)
+				}
+				return
+			}
+			if inst.Name != tt.wantName || inst.Env != tt.wantEnv || (inst.Warning != "") != tt.wantWarning {
+				t.Errorf("Create = name %q env %q warning %q; want %q %q warning %v", inst.Name, inst.Env, inst.Warning, tt.wantName, tt.wantEnv, tt.wantWarning)
+			}
+			f.svc.wait()
+			pod, err := f.kube.CoreV1().Pods("aura").Get(ctx, podspec.SessionPodName(inst.Name, inst.ID), metav1.GetOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := pod.Annotations[podspec.AnnotationAssets]; got != tt.wantAssets {
+				t.Errorf("assets annotation = %q, want %q", got, tt.wantAssets)
+			}
+			if got := pod.Annotations[podspec.AnnotationSnapshot]; got != tt.req.SnapshotID {
+				t.Errorf("snapshot annotation = %q, want %q", got, tt.req.SnapshotID)
+			}
+			if got, _ := f.svc.Get(ctx, inst.ID); got.Warning != "" {
+				t.Errorf("Get keeps the create-time warning %q", got.Warning)
+			}
+		})
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 	"aura-mngr/internal/service/auth"
 	"aura-mngr/internal/service/auth/authtest"
 	"aura-mngr/internal/service/instance"
+	"aura-mngr/internal/service/snapshot"
 	"aura-mngr/pkg/placement"
 )
 
@@ -23,6 +24,7 @@ import (
 type fakeInstances struct {
 	created   instance.CreateRequest
 	createErr error
+	warning   string
 	inst      instance.Instance
 	getErr    error
 	actor     instance.Actor
@@ -39,7 +41,8 @@ func (f *fakeInstances) Create(_ context.Context, req instance.CreateRequest) (i
 	if f.createErr != nil {
 		return instance.Instance{}, f.createErr
 	}
-	return instance.Instance{ID: "a1b2c3d4", Name: req.Name, Status: instance.StatusCreating, Node: "etu-pc-6", GPUIndex: 1, GPUUUID: "GPU-b"}, nil
+	return instance.Instance{ID: "a1b2c3d4", Name: req.Name, Status: instance.StatusCreating, Node: "etu-pc-6", GPUIndex: 1, GPUUUID: "GPU-b",
+		Warning: f.warning}, nil
 }
 func (f *fakeInstances) List(context.Context) ([]instance.Instance, error) {
 	return []instance.Instance{f.inst}, nil
@@ -108,12 +111,18 @@ func newInstancesServer(t *testing.T) *instancesServer {
 	return s
 }
 
-func (s *instancesServer) do(t *testing.T, method, path, token, body string) (int, string) {
+func (s *instancesServer) record(t *testing.T, method, path, token, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec := httptest.NewRecorder()
 	s.h.ServeHTTP(rec, req)
+	return rec
+}
+
+func (s *instancesServer) do(t *testing.T, method, path, token, body string) (int, string) {
+	t.Helper()
+	rec := s.record(t, method, path, token, body)
 	return rec.Code, rec.Body.String()
 }
 
@@ -133,9 +142,17 @@ func TestCreateInstance(t *testing.T) {
 		}
 	}
 	req := s.fake.created
-	if req.Env != "dev" || req.Owner != "dev1" || req.NodeID != "etu-pc-6" || req.GPUID != "1" ||
+	// Пустой env остаётся пустым: сервис берёт его из снапшота или ставит dev.
+	if req.Env != "" || req.Owner != "dev1" || req.Admin || req.NodeID != "etu-pc-6" || req.GPUID != "1" ||
 		len(req.Assets) != 1 || req.Restart != "always" || req.SnapshotID != "v3" {
-		t.Errorf("service got %+v (env defaults to dev, owner from token)", req)
+		t.Errorf("service got %+v (owner from token)", req)
+	}
+	if w := s.record(t, "POST", "/instances", s.dev, `{"name":"x"}`); w.Header().Get("Warning") != "" {
+		t.Errorf("Warning without a snapshot warning = %q", w.Header().Get("Warning"))
+	}
+	s.fake.warning = "minor version mismatch"
+	if w := s.record(t, "POST", "/instances", s.dev, `{"snapshot_id":"v3"}`); w.Header().Get("Warning") != `299 - "minor version mismatch"` {
+		t.Errorf("Warning = %q", w.Header().Get("Warning"))
 	}
 }
 
@@ -144,16 +161,21 @@ func TestCreateInstance_permissions(t *testing.T) {
 	tests := []struct {
 		name, token, body string
 		want              int
+		wantAdmin         bool
 	}{
-		{"developer creates prod", s.dev, `{"name":"x","env":"prod"}`, http.StatusForbidden},
-		{"admin creates prod", s.admin, `{"name":"x","env":"prod"}`, http.StatusCreated},
-		{"prod-only developer", s.devProd, `{"name":"x"}`, http.StatusForbidden},
-		{"malformed body", s.dev, `{`, http.StatusBadRequest},
+		{"developer", s.dev, `{"name":"x","env":"prod"}`, http.StatusCreated, false},
+		{"admin", s.admin, `{"name":"x","env":"prod"}`, http.StatusCreated, true},
+		{"prod-only developer", s.devProd, `{"name":"x"}`, http.StatusForbidden, false},
+		{"malformed body", s.dev, `{`, http.StatusBadRequest, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			s.fake.created = instance.CreateRequest{}
 			if code, body := s.do(t, "POST", "/instances", tt.token, tt.body); code != tt.want {
 				t.Errorf("status = %d %s, want %d", code, body, tt.want)
+			}
+			if tt.want == http.StatusCreated && s.fake.created.Admin != tt.wantAdmin {
+				t.Errorf("service got admin %v, want %v", s.fake.created.Admin, tt.wantAdmin)
 			}
 		})
 	}
@@ -169,6 +191,9 @@ func TestCreateInstance_errors(t *testing.T) {
 		{fmt.Errorf("%w: pc-9", placement.ErrNodeNotFound), http.StatusNotFound},
 		{placement.ErrGPUNotFound, http.StatusNotFound},
 		{fmt.Errorf("%w: no-such-prefix/", asset.ErrNotFound), http.StatusNotFound},
+		{instance.ErrProdRequiresAdmin, http.StatusForbidden},
+		{fmt.Errorf("%w: 0123456789ab", snapshot.ErrNotFound), http.StatusNotFound},
+		{fmt.Errorf("%w: snapshot 4.5.0", snapshot.ErrIncompatible), http.StatusConflict},
 		{placement.ErrGPUFull, http.StatusConflict},
 		{placement.ErrNodeFull, http.StatusConflict},
 		{gpu.ErrNodeNotReady, http.StatusConflict},

@@ -102,14 +102,16 @@ func main() {
 	}
 	go nodeDiscovery.Run(ctx)
 	assets := asset.New(store)
-	instances := instance.New(kube, kubeCache.Pods(), allocator, assets, repository.NewEvents(pool), instance.Config{
-		Namespace:     cfg.Namespace,
-		IsaacSimImage: cfg.IsaacSimImage,
-		RcloneImage:   cfg.RcloneImage,
-		IsaacSimUID:   cfg.IsaacSimUID,
-		KitCacheMode:  cfg.KitCacheMode,
-		PodTimeout:    2 * time.Minute,
-	})
+	snapshotRepo := repository.NewSnapshots(pool)
+	instances := instance.New(kube, kubeCache.Pods(), allocator, assets, snapshot.NewResolver(snapshotRepo, cfg.IsaacSimVersion),
+		repository.NewEvents(pool), instance.Config{
+			Namespace:     cfg.Namespace,
+			IsaacSimImage: cfg.IsaacSimImage,
+			RcloneImage:   cfg.RcloneImage,
+			IsaacSimUID:   cfg.IsaacSimUID,
+			KitCacheMode:  cfg.KitCacheMode,
+			PodTimeout:    2 * time.Minute,
+		})
 	// Резерв снимается, как только его под появился в кэше; смена статуса
 	// инстанса пишется в журнал событий.
 	if err := kubeCache.OnPod(cache.ResourceEventHandlerFuncs{
@@ -146,7 +148,7 @@ func main() {
 		slog.Error("failed to initialize auth", slog.Any("error", err))
 		os.Exit(1)
 	}
-	snapshots := snapshot.New(instances, k8s.NewExecutor(restCfg, kube), store, repository.NewSnapshots(pool), repository.NewEvents(pool),
+	snapshots := snapshot.New(instances, k8s.NewExecutor(restCfg, kube), store, snapshotRepo, repository.NewEvents(pool),
 		snapshot.Config{Namespace: cfg.Namespace, IsaacSimVersion: cfg.IsaacSimVersion})
 	srv := api.NewServer(api.Deps{
 		Auth:      authSvc,

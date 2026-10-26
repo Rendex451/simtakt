@@ -15,8 +15,8 @@ import (
 	"aura-mngr/internal/gpu"
 	"aura-mngr/internal/k8s/podspec"
 	"aura-mngr/internal/service/asset"
-	"aura-mngr/internal/service/auth"
 	"aura-mngr/internal/service/instance"
+	"aura-mngr/internal/service/snapshot"
 	"aura-mngr/pkg/placement"
 
 	"github.com/go-chi/chi/v5"
@@ -92,13 +92,13 @@ func instanceError(w http.ResponseWriter, op string, err error) {
 	switch {
 	case errors.Is(err, instance.ErrInvalid), errors.Is(err, placement.ErrGPUWithoutNode):
 		code = http.StatusBadRequest
-	case errors.Is(err, instance.ErrForbidden):
+	case errors.Is(err, instance.ErrForbidden), errors.Is(err, instance.ErrProdRequiresAdmin):
 		code = http.StatusForbidden
 	case errors.Is(err, instance.ErrNotFound), errors.Is(err, placement.ErrNodeNotFound), errors.Is(err, placement.ErrGPUNotFound),
-		errors.Is(err, asset.ErrNotFound):
+		errors.Is(err, asset.ErrNotFound), errors.Is(err, snapshot.ErrNotFound):
 		code = http.StatusNotFound
 	case errors.Is(err, placement.ErrGPUFull), errors.Is(err, placement.ErrNodeFull), errors.Is(err, gpu.ErrNodeNotReady),
-		errors.Is(err, instance.ErrNotRunning):
+		errors.Is(err, instance.ErrNotRunning), errors.Is(err, snapshot.ErrIncompatible):
 		code = http.StatusConflict
 	case errors.Is(err, placement.ErrNoCapacity):
 		code = http.StatusTooManyRequests
@@ -121,22 +121,18 @@ func (s *Server) createInstance(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
-	if req.Env == "" {
-		req.Env = auth.EnvDev
-	}
 	a := actor(r)
-	if req.Env == auth.EnvProd && !a.Admin {
-		response.Error(w, "forbidden: prod requires admin", http.StatusForbidden)
-		return
-	}
 	inst, err := s.instances.Create(r.Context(), instance.CreateRequest{
-		Name: req.Name, Env: req.Env, Owner: a.Username,
+		Name: req.Name, Env: req.Env, Owner: a.Username, Admin: a.Admin,
 		NodeID: req.NodeID, GPUID: req.GPUID, SnapshotID: req.SnapshotID,
 		Assets: req.Assets, Restart: req.Restart,
 	})
 	if err != nil {
 		instanceError(w, "create", err)
 		return
+	}
+	if inst.Warning != "" {
+		w.Header().Set("Warning", "299 - "+strconv.Quote(inst.Warning))
 	}
 	response.JSON(w, map[string]string{
 		"id": inst.ID, "name": inst.Name, "status": inst.Status,

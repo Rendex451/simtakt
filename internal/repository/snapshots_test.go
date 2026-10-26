@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -36,7 +37,7 @@ func TestSnapshots(t *testing.T) {
 	want := Snapshot{
 		ID: "test-b", InstanceID: "a1b2c3d4", Name: "v1-baseline", Description: "before reward refactor",
 		Owner: "dubrovin_d", Env: "dev", HasScene: true, IsaacVersion: "5.1.0",
-		Image: "nvcr.io/nvidia/isaac-sim:5.1.0", S3Prefix: "snapshots/test-b/", SizeBytes: 1 << 20, CreatedAt: created,
+		Image: "nvcr.io/nvidia/isaac-sim:5.1.0", Assets: []string{"g1_29dof/", "warehouse/"}, S3Prefix: "snapshots/test-b/", SizeBytes: 1 << 20, CreatedAt: created,
 	}
 	if err := r.Create(ctx, want); err != nil {
 		t.Fatal(err)
@@ -53,7 +54,7 @@ func TestSnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 	got.CreatedAt = got.CreatedAt.UTC()
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Get = %+v, want %+v", got, want)
 	}
 	if _, err := r.Get(ctx, "test-missing"); !errors.Is(err, ErrSnapshotNotFound) {
@@ -73,7 +74,7 @@ func TestSnapshots(t *testing.T) {
 	if len(ids) != 2 || ids[0] != "test-a" || ids[1] != "test-b" {
 		t.Errorf("List ids = %v, want [test-a test-b]", ids)
 	}
-	if a, _ := r.Get(ctx, "test-a"); a.CreatedAt.IsZero() || a.HasScene {
+	if a, _ := r.Get(ctx, "test-a"); a.CreatedAt.IsZero() || a.HasScene || a.Assets != nil {
 		t.Errorf("snapshot with defaults = %+v", a)
 	}
 

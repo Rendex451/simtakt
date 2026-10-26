@@ -22,6 +22,7 @@ metadata:
     aura.dev/gpu-uuid: <GPU-...>
     aura.dev/gpu-index: "<n>"
     aura.dev/snapshot-id: <sid>          # если инстанс из снапшота
+    aura.dev/assets: '["g1_29dof/"]'     # префиксы ассетов (JSON), если заданы; снапшот запоминает их
     aura.dev/created-at: <RFC3339>
 spec:
   nodeSelector:

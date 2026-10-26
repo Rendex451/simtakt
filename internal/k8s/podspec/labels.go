@@ -19,6 +19,9 @@ const (
 	AnnotationGPUIndex  = "aura.dev/gpu-index"
 	AnnotationSnapshot  = "aura.dev/snapshot-id"
 	AnnotationCreatedAt = "aura.dev/created-at"
+	// AnnotationAssets — префиксы ассетов пода (JSON-массив); снапшот
+	// запоминает их, чтобы открыть сцену с теми же ассетами.
+	AnnotationAssets = "aura.dev/assets"
 )
 
 // Значения aura.dev/kind и aura.dev/class.

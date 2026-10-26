@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -182,7 +183,7 @@ func newFixture() *fixture {
 		inst: &fakeInstances{
 			inst: instance.Instance{ID: "a1b2c3d4", Name: "warehouse", Env: "dev", Owner: "dev1", Node: "etu-pc-6", GPUUUID: "GPU-a"},
 			pod: &corev1.Pod{
-				ObjectMeta: metav1.ObjectMeta{Name: "aura-inst-warehouse-a1b2c3d4"},
+				ObjectMeta: metav1.ObjectMeta{Name: "aura-inst-warehouse-a1b2c3d4", Annotations: map[string]string{podspec.AnnotationAssets: `["g1_29dof/"]`}},
 				Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: podspec.SessionContainer, Image: "nvcr.io/nvidia/isaac-sim:5.1.0"}}},
 			},
 			proxyCode: http.StatusOK, proxyBody: `{"status":"ok","path":"/snapshots/x/scene.usd"}`,
@@ -220,17 +221,17 @@ func TestCreate_withScene(t *testing.T) {
 	want := Metadata{
 		SnapshotID: "0123456789ab", Name: "v1-baseline", Description: "before refactor", CreatedAt: 1749600000,
 		HasScene: true, IsaacSimVersion: "5.1.0", Instance: InstanceMetadata{Env: "dev", ScriptPath: ScriptPath},
-		InstanceID: "a1b2c3d4", Owner: "dev2", Image: "nvcr.io/nvidia/isaac-sim:5.1.0", SizeBytes: 10,
+		InstanceID: "a1b2c3d4", Owner: "dev2", Image: "nvcr.io/nvidia/isaac-sim:5.1.0", Assets: []string{"g1_29dof/"}, SizeBytes: 10,
 	}
-	if md != want {
+	if !reflect.DeepEqual(md, want) {
 		t.Errorf("Create = %+v, want %+v", md, want)
 	}
 	var cfg Metadata
-	if err := json.Unmarshal(f.store.objects["snapshots/0123456789ab/config.json"], &cfg); err != nil || cfg != want {
+	if err := json.Unmarshal(f.store.objects["snapshots/0123456789ab/config.json"], &cfg); err != nil || !reflect.DeepEqual(cfg, want) {
 		t.Errorf("config.json = %+v, %v; want %+v", cfg, err, want)
 	}
 	got, err := f.svc.Get(context.Background(), "0123456789ab")
-	if err != nil || got != want {
+	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("Get = %+v, %v; want %+v", got, err, want)
 	}
 	if r := f.repo.rows["0123456789ab"]; r.S3Prefix != "snapshots/0123456789ab/" {
@@ -363,6 +364,44 @@ func TestList(t *testing.T) {
 	got, err := f.svc.List(context.Background())
 	if err != nil || len(got) != 2 || got[0].SnapshotID != "aaaaaaaaaaaa" || got[1].Name != "bbbbbbbbbbbb" {
 		t.Errorf("List = %+v, %v", got, err)
+	}
+}
+
+func TestResolver_Lookup(t *testing.T) {
+	repo := newMemRepo()
+	for _, r := range []repository.Snapshot{
+		{ID: "same", Name: "a", Env: "prod", Assets: []string{"g1_29dof/"}, IsaacVersion: "5.1.0"},
+		{ID: "minor", Name: "b", Env: "dev", IsaacVersion: "5.0.0"},
+		{ID: "major", Name: "c", Env: "dev", IsaacVersion: "4.5.0"},
+	} {
+		_ = repo.Create(context.Background(), r)
+	}
+	res := NewResolver(repo, "5.1.0")
+	tests := []struct {
+		sid         string
+		want        instance.SnapshotInfo
+		wantWarning bool
+		wantErr     error
+	}{
+		{"same", instance.SnapshotInfo{Name: "a", Env: "prod", Assets: []string{"g1_29dof/"}}, false, nil},
+		{"minor", instance.SnapshotInfo{Name: "b", Env: "dev"}, true, nil},
+		{"major", instance.SnapshotInfo{}, false, ErrIncompatible},
+		{"missing", instance.SnapshotInfo{}, false, ErrNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.sid, func(t *testing.T) {
+			got, err := res.Lookup(context.Background(), tt.sid)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			if (got.Warning != "") != tt.wantWarning {
+				t.Errorf("warning = %q, want warning %v", got.Warning, tt.wantWarning)
+			}
+			got.Warning = ""
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Lookup = %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }
 

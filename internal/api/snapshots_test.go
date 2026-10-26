@@ -24,7 +24,8 @@ func (f *fakeSnapshots) Create(_ context.Context, instanceID, name, description 
 }
 func (f *fakeSnapshots) List(context.Context) ([]snapshot.Metadata, error) { return f.list, f.err }
 func (f *fakeSnapshots) Get(_ context.Context, sid string) (snapshot.Metadata, error) {
-	return snapshot.Metadata{SnapshotID: sid, Name: "v1-baseline", Instance: snapshot.InstanceMetadata{Env: "dev", ScriptPath: snapshot.ScriptPath}}, f.err
+	return snapshot.Metadata{SnapshotID: sid, Name: "v1-baseline", Instance: snapshot.InstanceMetadata{Env: "dev", ScriptPath: snapshot.ScriptPath},
+		Assets: []string{"g1_29dof/"}}, f.err
 }
 func (f *fakeSnapshots) Delete(_ context.Context, _ string, a instance.Actor) error {
 	f.actor = a
@@ -87,7 +88,7 @@ func TestListGetDeleteSnapshots(t *testing.T) {
 	code, body := s.do(t, "GET", "/snapshots/0123456789ab", s.dev, "")
 	want := `{"snapshot_id":"0123456789ab","name":"v1-baseline","description":"","created_at":0,"has_scene":false,` +
 		`"isaac_sim_version":"","instance":{"env":"dev","script_path":"/workspace/scripts/scene_server.py"},` +
-		`"instance_id":"","owner":"","image":"","size_bytes":0}`
+		`"instance_id":"","owner":"","image":"","assets":["g1_29dof/"],"size_bytes":0}`
 	if code != http.StatusOK || body != want+"\n" {
 		t.Errorf("GET /snapshots/{sid} = %d %s", code, body)
 	}

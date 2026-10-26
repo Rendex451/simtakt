@@ -98,6 +98,30 @@ func TestSessionPod_metadata(t *testing.T) {
 	}
 }
 
+func TestSessionPod_assetsAnnotation(t *testing.T) {
+	tests := []struct {
+		name   string
+		assets []string
+		want   string
+	}{
+		{"none", nil, ""},
+		{"several", []string{"g1_29dof/", "nvidia/isaac/5.1/Isaac/Robots/"}, `["g1_29dof/","nvidia/isaac/5.1/Isaac/Robots/"]`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := baseSession()
+			s.Assets = tt.assets
+			p := mustPod(t, s)
+			if got := p.Annotations[AnnotationAssets]; got != tt.want {
+				t.Errorf("assets annotation = %q, want %q", got, tt.want)
+			}
+			if got := PodAssets(p); !slices.Equal(got, tt.assets) {
+				t.Errorf("PodAssets = %v, want %v", got, tt.assets)
+			}
+		})
+	}
+}
+
 func TestSessionPod_gpu(t *testing.T) {
 	p := mustPod(t, baseSession())
 	if p.Spec.NodeSelector[corev1.LabelHostname] != "etu-pc-6" || len(p.Spec.NodeSelector) != 1 {

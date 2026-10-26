@@ -106,6 +106,7 @@ type Metadata struct {
 	InstanceID      string           `json:"instance_id"`
 	Owner           string           `json:"owner"`
 	Image           string           `json:"image"`
+	Assets          []string         `json:"assets"`
 	SizeBytes       int64            `json:"size_bytes"`
 }
 
@@ -114,8 +115,16 @@ func fromRecord(r repository.Snapshot) Metadata {
 		SnapshotID: r.ID, Name: r.Name, Description: r.Description, CreatedAt: r.CreatedAt.Unix(),
 		HasScene: r.HasScene, IsaacSimVersion: r.IsaacVersion,
 		Instance:   InstanceMetadata{Env: r.Env, ScriptPath: ScriptPath},
-		InstanceID: r.InstanceID, Owner: r.Owner, Image: r.Image, SizeBytes: r.SizeBytes,
+		InstanceID: r.InstanceID, Owner: r.Owner, Image: r.Image, Assets: nonNil(r.Assets), SizeBytes: r.SizeBytes,
 	}
+}
+
+// nonNil — пустой список ассетов в JSON — [], а не null.
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }
 
 type Service struct {
@@ -186,7 +195,7 @@ func (s *Service) Create(ctx context.Context, instanceID, name, description stri
 		SnapshotID: sid, Name: name, Description: description, CreatedAt: s.now().Unix(),
 		HasScene: hasScene, IsaacSimVersion: s.cfg.IsaacSimVersion,
 		Instance:   InstanceMetadata{Env: inst.Env, ScriptPath: ScriptPath},
-		InstanceID: instanceID, Owner: a.Username, Image: containerImage(pod), SizeBytes: size,
+		InstanceID: instanceID, Owner: a.Username, Image: containerImage(pod), Assets: nonNil(podspec.PodAssets(pod)), SizeBytes: size,
 	}
 	body, err := json.MarshalIndent(md, "", "  ")
 	if err != nil {
@@ -198,7 +207,7 @@ func (s *Service) Create(ctx context.Context, instanceID, name, description stri
 	}
 	if err := s.repo.Create(ctx, repository.Snapshot{
 		ID: sid, InstanceID: instanceID, Name: name, Description: description, Owner: a.Username, Env: inst.Env,
-		HasScene: hasScene, IsaacVersion: md.IsaacSimVersion, Image: md.Image,
+		HasScene: hasScene, IsaacVersion: md.IsaacSimVersion, Image: md.Image, Assets: podspec.PodAssets(pod),
 		S3Prefix: s3.BucketSnapshots + "/" + prefix, SizeBytes: size, CreatedAt: time.Unix(md.CreatedAt, 0),
 	}); err != nil {
 		s.cleanup(sid)
@@ -335,6 +344,33 @@ func (s *Service) Delete(ctx context.Context, sid string, a instance.Actor) erro
 	s.record(ctx, repository.Event{Kind: "snapshot", ObjectID: sid, Type: "deleted", Payload: map[string]any{"by": a.Username}})
 	slog.Info("snapshot deleted", slog.String("snapshot_id", sid))
 	return nil
+}
+
+// Resolver отдаёт инстансу то, что он берёт из снапшота (instance.SnapshotLookup).
+type Resolver struct {
+	repo    Repo
+	version string
+}
+
+// NewResolver — version: текущая версия Isaac Sim (ISAAC_SIM_VERSION).
+func NewResolver(repo Repo, version string) *Resolver {
+	return &Resolver{repo: repo, version: version}
+}
+
+// Lookup находит снапшот и проверяет совместимость его версии с текущей.
+func (r *Resolver) Lookup(ctx context.Context, sid string) (instance.SnapshotInfo, error) {
+	rec, err := r.repo.Get(ctx, sid)
+	if errors.Is(err, repository.ErrSnapshotNotFound) {
+		return instance.SnapshotInfo{}, fmt.Errorf("%w: %s", ErrNotFound, sid)
+	}
+	if err != nil {
+		return instance.SnapshotInfo{}, err
+	}
+	warn, err := CheckVersion(rec.IsaacVersion, r.version)
+	if err != nil {
+		return instance.SnapshotInfo{}, err
+	}
+	return instance.SnapshotInfo{Name: rec.Name, Env: rec.Env, Assets: rec.Assets, Warning: warn}, nil
 }
 
 // CheckVersion сравнивает версию Isaac Sim снапшота с текущей, как в v1:

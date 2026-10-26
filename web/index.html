@@ -356,10 +356,12 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
   <div class="modal">
     <div class="modal-title"><span id="rocket-icon"></span>Launch from snapshot</div>
     <div class="modal-note" id="restore-info"></div>
+    <div class="modal-field"><label>Instance name (optional)</label><input type="text" id="r-name"/></div>
     <div class="form-grid">
-      <div class="modal-field"><label>Node (machine)</label><select id="r-node"></select></div>
-      <div class="modal-field"><label>&nbsp;</label><div style="font-size:12px;color:var(--color-text-secondary);padding-top:8px">Name, env and GPU are restored from the snapshot.</div></div>
+      <div class="modal-field"><label>Node (machine)</label><select id="r-node" onchange="onNodeChange('r')"></select></div>
+      <div class="modal-field"><label>GPU</label><select id="r-gpu"></select></div>
     </div>
+    <div class="modal-note">Empty name, env and assets are taken from the snapshot. The scene opens on any node.</div>
     <div class="modal-actions">
       <button class="btn btn-sm" onclick="closeModal('restore-modal')">Cancel</button>
       <button class="btn btn-primary btn-sm" id="restore-btn" onclick="confirmRestore()"><span id="rocket-icon2"></span>Launch</button>
@@ -444,7 +446,7 @@ function ic(n,sz){
 var state={instances:[],nodes:[],snaps:[],users:[],jobs:[],role:null,tab:'instances'};
 // Разделы, для которых у менеджера есть API: снапшоты и обучение
 // показываются, только когда они включены.
-var FEATURES={snapshots:true,restore:false,jobs:false};
+var FEATURES={snapshots:true,restore:true,jobs:false};
 var poll=null;
 function base(){return localStorage.getItem('apiBase')||'';}
 function token(){return localStorage.getItem('token');}
@@ -1106,32 +1108,29 @@ function renderSnapshots(){
 /* ---------- restore ---------- */
 var pendingRestore=null;
 function openRestore(i){
-  var sid=state.snaps[i].snapshot_id;
-  pendingRestore=sid;
-  var s=state.snaps.find(function(x){return x.snapshot_id===sid;});
-  var inst=(s&&s.instance)||{};
-  document.getElementById('restore-info').innerHTML='Snapshot <b>'+esc(s?s.name:sid)+'</b> — env '+esc(inst.env||'?')+', GPU '+(inst.gpu_id!=null?inst.gpu_id:'?')+(s&&!s.has_scene?' · <span style="color:var(--color-text-danger)">config only, no USD scene</span>':'');
-  var sel=document.getElementById('r-node');
-  var pinned=(s&&s.has_scene&&inst.node_id)?inst.node_id:'';
-  if(pinned){
-    // Снапшот со сценой хранится локально на своей ноде — восстанавливаем туда же.
-    var pn=nodeById(pinned);
-    var off=(!pn||pn.status!=='online')?' — OFFLINE':'';
-    sel.innerHTML='<option value="'+pinned+'">'+pinned+(pn?' ('+pn.external_ip+')':'')+off+'</option>';
-    sel.disabled=true;
-  }else{
-    var online=state.nodes.filter(function(n){return n.status==='online';});
-    sel.disabled=false;
-    sel.innerHTML='<option value="">Auto (least loaded)</option>'+online.map(function(n){return '<option value="'+n.node_id+'">'+n.node_id+' ('+n.external_ip+')</option>';}).join('');
-  }
+  var snap=state.snaps[i];
+  pendingRestore=snap.snapshot_id;
+  var inst=snap.instance||{};
+  document.getElementById('restore-info').innerHTML='Snapshot <b>'+esc(snap.name)+'</b> — env '+esc(inst.env||'?')
+    +((snap.assets||[]).length?', assets '+esc(snap.assets.join(', ')):'')
+    +(snap.has_scene?'':' · <span style="color:var(--color-text-danger)">config only, no USD scene</span>');
+  var nameEl=document.getElementById('r-name');nameEl.value='';nameEl.placeholder=snap.name;
+  fillNodeSelect('r-node');
   openModal('restore-modal');
 }
 async function confirmRestore(){
+  var name=document.getElementById('r-name').value.trim();
   var node=document.getElementById('r-node').value;
+  var gpu=document.getElementById('r-gpu').value;
   var btn=document.getElementById('restore-btn');btn.disabled=true;
   try{
-    var res=await api('/instances',{method:'POST',body:JSON.stringify({node_id:node,snapshot_id:pendingRestore})});
-    if(res.status===201){toast('Restoring instance on '+node);closeModal('restore-modal');switchTab('instances');setTimeout(function(){refreshAll(true);},1500);refreshAll(true);}
+    var res=await api('/instances',{method:'POST',body:JSON.stringify({name:name,node_id:node,gpu_id:node?String(gpu):'',snapshot_id:pendingRestore})});
+    if(res.status===201){
+      var c=await res.json();
+      var warn=res.headers.get('Warning');
+      toast('Restoring instance on '+c.node_id+' · GPU '+c.gpu_id+(warn?' — '+warn:''));
+      closeModal('restore-modal');switchTab('instances');setTimeout(function(){refreshAll(true);},1500);refreshAll(true);
+    }
     else toast(await errText(res),true);
   }catch(e){toast(e.message,true);}
   finally{btn.disabled=false;}

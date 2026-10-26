@@ -35,6 +35,8 @@ var (
 	ErrInvalid   = errors.New("invalid instance request")
 	// ErrNotRunning — у инстанса нет пода, перезапускать нечего.
 	ErrNotRunning = errors.New("instance has no pod")
+	// ErrProdRequiresAdmin — инстанс в prod создаёт только admin.
+	ErrProdRequiresAdmin = errors.New("forbidden: prod requires admin")
 )
 
 var (
@@ -54,6 +56,21 @@ type Allocator interface {
 // AssetChecker проверяет, что префиксы ассетов есть в S3 (asset.Service).
 type AssetChecker interface {
 	CheckPrefixes(ctx context.Context, prefixes []string) error
+}
+
+// SnapshotInfo — то, что инстанс берёт из снапшота, если запрос этого не задал.
+type SnapshotInfo struct {
+	Name   string
+	Env    string
+	Assets []string
+	// Warning — снапшот сделан на другой минорной версии Isaac Sim.
+	Warning string
+}
+
+// SnapshotLookup находит снапшот и проверяет совместимость его версии
+// (snapshot.Resolver).
+type SnapshotLookup interface {
+	Lookup(ctx context.Context, sid string) (SnapshotInfo, error)
 }
 
 // EventLog — журнал событий (repository.Events).
@@ -78,9 +95,11 @@ type Actor struct {
 }
 
 type CreateRequest struct {
-	Name       string
-	Env        string
-	Owner      string
+	Name  string
+	Env   string
+	Owner string
+	// Admin — владелец admin: только он создаёт инстансы в prod.
+	Admin      bool
 	NodeID     string
 	GPUID      string
 	SnapshotID string
@@ -103,6 +122,8 @@ type Instance struct {
 	SnapshotID string
 	Restarts   int32
 	CreatedAt  time.Time
+	// Warning — предупреждение о совместимости снапшота; только в ответе Create.
+	Warning string
 }
 
 // pending — инстанс, у которого ещё нет пода в кэше: под создаётся или его
@@ -112,14 +133,15 @@ type pending struct {
 }
 
 type Service struct {
-	kube   kubernetes.Interface
-	pods   corelisters.PodLister
-	alloc  Allocator
-	assets AssetChecker
-	events EventLog
-	cfg    Config
-	now    func() time.Time
-	newID  func() string
+	kube      kubernetes.Interface
+	pods      corelisters.PodLister
+	alloc     Allocator
+	assets    AssetChecker
+	snapshots SnapshotLookup
+	events    EventLog
+	cfg       Config
+	now       func() time.Time
+	newID     func() string
 	// http и sceneURL — доступ к scene_server подов; в тестах подменяются.
 	http     *http.Client
 	sceneURL func(podIP string) string
@@ -130,9 +152,10 @@ type Service struct {
 	bg sync.WaitGroup
 }
 
-func New(kube kubernetes.Interface, pods corelisters.PodLister, alloc Allocator, assets AssetChecker, events EventLog, cfg Config) *Service {
+func New(kube kubernetes.Interface, pods corelisters.PodLister, alloc Allocator, assets AssetChecker, snapshots SnapshotLookup,
+	events EventLog, cfg Config) *Service {
 	return &Service{
-		kube: kube, pods: pods, alloc: alloc, assets: assets, events: events, cfg: cfg,
+		kube: kube, pods: pods, alloc: alloc, assets: assets, snapshots: snapshots, events: events, cfg: cfg,
 		now: time.Now, newID: randomID,
 		http:     &http.Client{Timeout: 5 * time.Minute},
 		sceneURL: sceneServerURL,
@@ -190,6 +213,31 @@ func (s *Service) session(id string, req CreateRequest, r gpu.Reservation) podsp
 // Create резервирует карту и сразу возвращает инстанс в статусе creating;
 // под создаётся в фоне (FR-002).
 func (s *Service) Create(ctx context.Context, req CreateRequest) (Instance, error) {
+	// Инстанс из снапшота открывается на любой ноде; пустые name, env и
+	// assets запроса берутся из снапшота.
+	var warning string
+	if req.SnapshotID != "" && snapshotIDPattern.MatchString(req.SnapshotID) {
+		info, err := s.snapshots.Lookup(ctx, req.SnapshotID)
+		if err != nil {
+			return Instance{}, err
+		}
+		if req.Name == "" {
+			req.Name = info.Name
+		}
+		if req.Env == "" {
+			req.Env = info.Env
+		}
+		if len(req.Assets) == 0 {
+			req.Assets = info.Assets
+		}
+		warning = info.Warning
+	}
+	if req.Env == "" {
+		req.Env = "dev"
+	}
+	if req.Env == "prod" && !req.Admin {
+		return Instance{}, ErrProdRequiresAdmin
+	}
 	if err := validate(req); err != nil {
 		return Instance{}, err
 	}
@@ -232,7 +280,9 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (Instance, erro
 		s.createPod(inst, pod)
 	}()
 	slog.Info("instance creation started", slog.String("instance_id", id), slog.String("node", r.Node), slog.String("gpu_uuid", r.GPUUUID))
-	return inst, nil
+	out := inst
+	out.Warning = warning
+	return out, nil
 }
 
 func (s *Service) uniqueID() string {

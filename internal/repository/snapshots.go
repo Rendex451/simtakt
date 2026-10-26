@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -26,6 +27,7 @@ type Snapshot struct {
 	HasScene     bool
 	IsaacVersion string
 	Image        string
+	Assets       []string
 	S3Prefix     string
 	SizeBytes    int64
 	CreatedAt    time.Time
@@ -40,13 +42,25 @@ func NewSnapshots(pool *pgxpool.Pool) *Snapshots {
 	return &Snapshots{pool: pool}
 }
 
-const snapshotColumns = `id, instance_id, name, description, owner, env, has_scene, isaac_version, image, s3_prefix, size_bytes, created_at`
+const snapshotColumns = `id, instance_id, name, description, owner, env, has_scene, isaac_version, image, assets, s3_prefix, size_bytes, created_at`
 
 func scanSnapshot(row pgx.Row) (Snapshot, error) {
-	var s Snapshot
+	var (
+		s      Snapshot
+		assets []byte
+	)
 	err := row.Scan(&s.ID, &s.InstanceID, &s.Name, &s.Description, &s.Owner, &s.Env, &s.HasScene,
-		&s.IsaacVersion, &s.Image, &s.S3Prefix, &s.SizeBytes, &s.CreatedAt)
-	return s, err
+		&s.IsaacVersion, &s.Image, &assets, &s.S3Prefix, &s.SizeBytes, &s.CreatedAt)
+	if err != nil {
+		return s, err
+	}
+	if err := json.Unmarshal(assets, &s.Assets); err != nil {
+		return s, fmt.Errorf("failed to decode assets of snapshot %s: %w", s.ID, err)
+	}
+	if len(s.Assets) == 0 {
+		s.Assets = nil
+	}
+	return s, nil
 }
 
 // Create добавляет снапшот. Нулевое CreatedAt — текущее время БД.
@@ -55,11 +69,19 @@ func (r *Snapshots) Create(ctx context.Context, s Snapshot) error {
 	if !s.CreatedAt.IsZero() {
 		ts = &s.CreatedAt
 	}
-	_, err := r.pool.Exec(ctx, `
+	assets := s.Assets
+	if assets == nil {
+		assets = []string{}
+	}
+	body, err := json.Marshal(assets)
+	if err != nil {
+		return fmt.Errorf("failed to encode assets of snapshot %s: %w", s.ID, err)
+	}
+	_, err = r.pool.Exec(ctx, `
 		INSERT INTO snapshots (`+snapshotColumns+`)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, NOW()))`,
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, COALESCE($13, NOW()))`,
 		s.ID, s.InstanceID, s.Name, s.Description, s.Owner, s.Env, s.HasScene,
-		s.IsaacVersion, s.Image, s.S3Prefix, s.SizeBytes, ts)
+		s.IsaacVersion, s.Image, body, s.S3Prefix, s.SizeBytes, ts)
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
 		return fmt.Errorf("%w: %s", ErrSnapshotExists, s.ID)
 	}

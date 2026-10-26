@@ -1,6 +1,7 @@
 package podspec
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -88,6 +89,15 @@ func SessionPodName(name, id string) string {
 		return "aura-inst-" + id
 	}
 	return "aura-inst-" + n + "-" + id
+}
+
+// PodAssets — префиксы ассетов пода из аннотации aura.dev/assets.
+func PodAssets(p *corev1.Pod) []string {
+	var assets []string
+	if v := p.Annotations[AnnotationAssets]; v != "" {
+		_ = json.Unmarshal([]byte(v), &assets)
+	}
+	return assets
 }
 
 // KitCacheHostPath — каталог кэша шейдеров сессии на ноде (FR-045).
@@ -194,6 +204,10 @@ func SessionPod(s Session) (*corev1.Pod, error) {
 		"/workspace/scripts/scene_server.py",
 		"--/persistent/isaac/asset_root/default=" + NVIDIAAssetRoot,
 		"--/persistent/isaac/asset_root/cloud=" + NVIDIAAssetRoot,
+	}
+	if len(s.Assets) > 0 {
+		b, _ := json.Marshal(s.Assets)
+		annotations[AnnotationAssets] = string(b)
 	}
 	if s.SnapshotID != "" {
 		annotations[AnnotationSnapshot] = s.SnapshotID
