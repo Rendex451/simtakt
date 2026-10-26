@@ -70,6 +70,7 @@ func (f *fakeInstances) Health(context.Context, string) (instance.Health, error)
 type instancesServer struct {
 	h                   http.Handler
 	fake                *fakeInstances
+	snaps               *fakeSnapshots
 	admin, dev, devProd string
 }
 
@@ -90,7 +91,11 @@ func newInstancesServer(t *testing.T) *instancesServer {
 			CreatedAt: time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC),
 		},
 	}
-	s := &instancesServer{h: NewServer(Deps{Auth: a, Instances: fake, Assets: asset.New(&fakeAssetStore{})}).Router(), fake: fake}
+	snaps := &fakeSnapshots{}
+	s := &instancesServer{
+		h:    NewServer(Deps{Auth: a, Instances: fake, Assets: asset.New(&fakeAssetStore{}), Snapshots: snaps}).Router(),
+		fake: fake, snaps: snaps,
+	}
 	token := func(user, pass string) string {
 		u, err := a.Authenticate(ctx, user, pass)
 		if err != nil {

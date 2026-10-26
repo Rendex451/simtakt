@@ -25,6 +25,8 @@
 | --- | --- | --- |
 | `id` | text, PK | `^[A-Za-z0-9_-]{1,64}$`, как в v1 |
 | `instance_id` | text | Из какого инстанса |
+| `name`, `description` | text | Как в v1 |
+| `has_scene` | bool | Экспорт сцены удался; `false` — снапшот только с конфигурацией |
 | `owner` | text | Пользователь |
 | `env` | text | Окружение |
 | `isaac_version`, `image` | text | Для проверки совместимости (как в v1) |

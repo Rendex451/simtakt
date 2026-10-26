@@ -444,7 +444,7 @@ function ic(n,sz){
 var state={instances:[],nodes:[],snaps:[],users:[],jobs:[],role:null,tab:'instances'};
 // Разделы, для которых у менеджера есть API: снапшоты и обучение
 // показываются, только когда они включены.
-var FEATURES={snapshots:false,jobs:false};
+var FEATURES={snapshots:true,restore:false,jobs:false};
 var poll=null;
 function base(){return localStorage.getItem('apiBase')||'';}
 function token(){return localStorage.getItem('token');}
@@ -1078,31 +1078,35 @@ async function loadSnapshots(){
     renderSnapshots();
   }catch(e){toast('Failed to load snapshots: '+e.message,true);}
 }
+function fmtBytes(n){if(!n)return '0 B';var u=['B','KB','MB','GB','TB'],k=0;while(n>=1024&&k<u.length-1){n/=1024;k++;}return (k?n.toFixed(1):n)+' '+u[k];}
 function fmtTs(ts){if(!ts)return '';var d=new Date(ts*1000);var p=function(x){return String(x).padStart(2,'0');};return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());}
 function renderSnapshots(){
   var el=document.getElementById('snapshots-list');
   if(!state.snaps.length){el.innerHTML='<div class="empty">'+ic('cameraoff',24)+'No snapshots yet. Save one from a running instance.</div>';return;}
-  el.innerHTML=state.snaps.map(function(s){
+  var me=localStorage.getItem('username');
+  el.innerHTML=state.snaps.map(function(s,i){
     var inst=s.instance||{};
+    var mine=state.role==='admin'||s.owner===me;
     return '<div class="snap-card"><div class="snap-row">'
       +'<div style="flex:1;min-width:0">'
       +'<div class="snap-name">'+ic('save',15)+esc(s.name)+'</div>'
       +(s.description?'<div class="snap-meta" style="margin-top:4px">'+esc(s.description)+'</div>':'')
       +'<div class="snap-meta" style="margin-top:4px;display:flex;gap:12px;flex-wrap:wrap">'
       +'<span>'+ic('calendar',12)+' '+fmtTs(s.created_at)+'</span>'
-      +'<span>env '+esc(inst.env||'—')+' · GPU '+(inst.gpu_id!=null?inst.gpu_id:'—')+' · v'+esc(s.isaac_sim_version||'?')+'</span>'
+      +'<span>env '+esc(inst.env||'—')+' · v'+esc(s.isaac_sim_version||'?')+' · '+esc(s.owner||'—')+(s.has_scene?' · '+fmtBytes(s.size_bytes):'')+'</span>'
       +(s.has_scene?'<span style="color:var(--color-text-success)">'+ic('check',12)+' USD scene saved</span>':'<span>config only</span>')
       +'</div></div>'
       +'<div class="actions">'
-      +'<button class="btn btn-sm btn-primary" onclick="openRestore(\''+s.snapshot_id+'\')">'+ic('rocket',14)+'Launch</button>'
-      +'<button class="btn btn-sm btn-danger" onclick="askDeleteSnap(\''+s.snapshot_id+'\',\''+esc(s.name)+'\')">'+ic('trash',14)+'</button>'
+      +(FEATURES.restore?'<button class="btn btn-sm btn-primary" onclick="openRestore('+i+')">'+ic('rocket',14)+'Launch</button>':'')
+      +(mine?'<button class="btn btn-sm btn-danger" onclick="askDeleteSnap('+i+')" title="Delete snapshot">'+ic('trash',14)+'</button>':'')
       +'</div></div></div>';
   }).join('');
 }
 
 /* ---------- restore ---------- */
 var pendingRestore=null;
-function openRestore(sid){
+function openRestore(i){
+  var sid=state.snaps[i].snapshot_id;
   pendingRestore=sid;
   var s=state.snaps.find(function(x){return x.snapshot_id===sid;});
   var inst=(s&&s.instance)||{};
@@ -1134,8 +1138,9 @@ async function confirmRestore(){
 }
 
 var pendingSnapDelete=null;
-function askDeleteSnap(sid,name){
-  pendingSnapDelete=sid;
+function askDeleteSnap(i){
+  var name=state.snaps[i].name;
+  pendingSnapDelete=state.snaps[i].snapshot_id;
   document.getElementById('confirm-title').textContent='Delete snapshot';
   document.getElementById('confirm-body').innerHTML='Delete snapshot <b>'+esc(name)+'</b>? This removes its USD scene and metadata.';
   document.getElementById('confirm-purge-wrap').style.display='none';

@@ -119,7 +119,55 @@
 
 ## Снапшоты
 
-`GET /snapshots`, `GET /snapshots/{sid}`, `DELETE /snapshots/{sid}` — как в v1, данные из PostgreSQL и S3; поля `node_id` больше нет.
+Снапшот — сцена инстанса и её метаданные в `snapshots/<sid>/` бакета S3 (`scene.usd`, `config.json`) и строка в таблице `snapshots`. `sid` — 12 hex-символов.
+
+### `POST /instances/{id}/snapshot`
+
+Доступно любому вошедшему пользователю, как в v1; он становится владельцем снапшота.
+
+```json
+{"name": "v1-baseline", "description": "До рефакторинга reward-функции"}
+```
+
+Менеджер просит `scene_server` экспортировать сцену в `/snapshots/<sid>/scene.usd`, выгружает каталог в S3 из контейнера `sync` пода, кладёт рядом `config.json` и записывает строку в базу. Ответ синхронный: снапшот появляется в списке только целиком выгруженным; на всё отводится 10 минут.
+
+**Ответ `201`:** `{"snapshot_id": "a1b2c3d4e5f6", "has_scene": true, "status": "ok"}`.
+
+`has_scene: true` — только если `scene_server` подтвердил запись файла (`{"status": "ok"}`). Любой другой исход экспорта (сцена не загружена, `scene_server` недоступен) даёт снапшот только с конфигурацией, `has_scene: false`, причина — в логе менеджера.
+
+**Ошибки:** `400` битый JSON; `404` инстанс не найден; `409` у инстанса нет пода; `500` не удалось выгрузить сцену или записать метаданные — снапшот не создаётся, выгруженное удаляется.
+
+### `GET /snapshots`
+
+`{"snapshots": [...]}` в порядке `snapshot_id`; пустой список — `[]`.
+
+### `GET /snapshots/{sid}`
+
+```json
+{
+  "snapshot_id": "a1b2c3d4e5f6",
+  "name": "v1-baseline",
+  "description": "...",
+  "created_at": 1749600000,
+  "has_scene": true,
+  "isaac_sim_version": "5.1.0",
+  "instance": {"env": "dev", "script_path": "/workspace/scripts/scene_server.py"},
+  "instance_id": "a1b2c3d4",
+  "owner": "dubrovin_d",
+  "image": "nvcr.io/nvidia/isaac-sim:5.1.0",
+  "size_bytes": 10485760
+}
+```
+
+*Отличие от v1:* в `instance` нет `node_id` и `gpu_id` — снапшот открывается на любой ноде, а индекс карты без ноды ничего не значит; добавлены `instance_id`, `owner`, `image`, `size_bytes`. `isaac_sim_version` — значение `ISAAC_SIM_VERSION` менеджера на момент снапшота. `size_bytes` — размер выгруженной сцены, без `config.json`. `config.json` в S3 — тот же объект.
+
+**Ошибки:** `404` снапшот не найден или `sid` невалиден.
+
+### `DELETE /snapshots/{sid}`
+
+Удаляет объекты `snapshots/<sid>/` из S3 и строку из базы. Удалить может владелец снапшота или admin (`403`). Удаление несуществующего снапшота успешно, как в v1.
+
+**Ответ `204`.** **Ошибки:** `400` `sid` вне `[A-Za-z0-9_-]{1,64}`; `403` не владелец и не admin.
 
 ## Ассеты — новое
 

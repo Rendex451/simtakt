@@ -55,8 +55,8 @@
 
 - [x] **T040** [P] Скрипт `fetch` для init-контейнера (`chown` кэша шейдеров, ассеты под `flock`, снапшот) и его тест в контейнере rclone.
 - [x] **T041** `service/asset`: `GET /assets`, `POST /assets/uploads` (presigned PUT).
-- [ ] **T042** `service/snapshot` поверх S3 и PostgreSQL: создание (экспорт → `config.json` и `rclone copy` через `pods/exec` в контейнер `sync`), список, получение, удаление; проверка совместимости из v1; вкладка и кнопка снапшотов в `web/index.html` (`FEATURES.snapshots`).
-- [ ] **T043** Создание инстанса из снапшота на любой ноде (init `fetch` + `--/aura/snapshotId`).
+- [x] **T042** `service/snapshot` поверх S3 и PostgreSQL: создание (экспорт → `config.json` и `rclone copy` через `pods/exec` в контейнер `sync`), список, получение, удаление; проверка совместимости из v1; вкладка и кнопка снапшотов в `web/index.html` (`FEATURES.snapshots`).
+- [ ] **T043** Создание инстанса из снапшота на любой ноде (init `fetch` + `--/aura/snapshotId`); кнопка запуска из снапшота в `web/index.html` (`FEATURES.restore`).
 - [ ] **T044** Разовый скрипт миграции снапшотов и пользователей из v1.
 - [ ] **T045** Ассеты NVIDIA в S3 (FR-046): скрипт копирования выбранных префиксов `Assets/Isaac/5.1` в `assets/nvidia/isaac/5.1/` с машины с доступом к облаку NVIDIA; проверка на стенде, что сессия и обучение Cartpole берут ассеты из кэша ноды, включая способ передать корень ассетов коду обучения.
 

@@ -21,6 +21,7 @@ import (
 	"aura-mngr/internal/service/asset"
 	"aura-mngr/internal/service/auth"
 	"aura-mngr/internal/service/instance"
+	"aura-mngr/internal/service/snapshot"
 	"aura-mngr/internal/storage/s3"
 	"aura-mngr/pkg/placement"
 )
@@ -69,7 +70,7 @@ func main() {
 	}
 	slog.Info("s3 ready", slog.String("endpoint", cfg.S3Endpoint))
 
-	kube, _, err := k8s.NewClient(cfg.Kubeconfig)
+	kube, restCfg, err := k8s.NewClient(cfg.Kubeconfig)
 	if err != nil {
 		slog.Error("failed to create kubernetes client", slog.Any("error", err))
 		os.Exit(1)
@@ -145,6 +146,8 @@ func main() {
 		slog.Error("failed to initialize auth", slog.Any("error", err))
 		os.Exit(1)
 	}
+	snapshots := snapshot.New(instances, k8s.NewExecutor(restCfg, kube), store, repository.NewSnapshots(pool), repository.NewEvents(pool),
+		snapshot.Config{Namespace: cfg.Namespace, IsaacSimVersion: cfg.IsaacSimVersion})
 	srv := api.NewServer(api.Deps{
 		Auth:      authSvc,
 		Nodes:     kubeCache.Nodes(),
@@ -152,6 +155,7 @@ func main() {
 		Discovery: nodeDiscovery,
 		Instances: instances,
 		Assets:    assets,
+		Snapshots: snapshots,
 	})
 
 	slog.Info("manager started", slog.Int("port", 8080))

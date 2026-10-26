@@ -25,6 +25,7 @@ type Deps struct {
 	Discovery DiscoveryQueue
 	Instances Instances
 	Assets    Assets
+	Snapshots Snapshots
 }
 
 type Server struct {
@@ -34,10 +35,11 @@ type Server struct {
 	discovery DiscoveryQueue
 	instances Instances
 	assets    Assets
+	snapshots Snapshots
 }
 
 func NewServer(d Deps) *Server {
-	return &Server{auth: d.Auth, nodes: d.Nodes, gpus: d.GPUs, discovery: d.Discovery, instances: d.Instances, assets: d.Assets}
+	return &Server{auth: d.Auth, nodes: d.Nodes, gpus: d.GPUs, discovery: d.Discovery, instances: d.Instances, assets: d.Assets, snapshots: d.Snapshots}
 }
 
 func (s *Server) Router() http.Handler {
@@ -91,6 +93,15 @@ func (s *Server) Router() http.Handler {
 			r.Post("/scene/reset", s.proxy("/scene/reset"))
 			r.Post("/script/exec", s.proxy("/script/exec"))
 			r.Post("/stream/reset", s.proxy("/stream/reset"))
+			r.Post("/snapshot", s.createSnapshot)
+		})
+
+		// Снимок делает любой вошедший пользователь, как в v1; удаляет —
+		// владелец снапшота или admin, проверка в сервисе.
+		r.Get("/snapshots", s.listSnapshots)
+		r.Route("/snapshots/{sid}", func(r chi.Router) {
+			r.Get("/", s.getSnapshot)
+			r.Delete("/", s.deleteSnapshot)
 		})
 
 		r.Get("/assets", s.listAssets)

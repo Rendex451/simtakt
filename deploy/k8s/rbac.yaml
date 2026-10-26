@@ -19,7 +19,9 @@ rules:
     verbs: ["get"]
   - apiGroups: [""]
     resources: ["pods/exec"]
-    verbs: ["create"]
+    # exec по WebSocket — GET-запрос: get нужен там, где сервер проверяет
+    # для него этот глагол, create — для SPDY.
+    verbs: ["get", "create"]
   - apiGroups: ["batch"]
     resources: ["jobs"]
     verbs: ["get", "list", "watch", "create", "delete"]

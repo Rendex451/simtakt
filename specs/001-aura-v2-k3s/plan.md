@@ -86,7 +86,7 @@ Informers подов (метка `app.kubernetes.io/managed-by=aura`) и нод 
 ### Снапшот
 
 1. `POST /instances/{id}/snapshot` → `scene_server` `/scene/export` в `/snapshots/<sid>/scene.usd` (общий `emptyDir` основного контейнера и контейнера синхронизации).
-2. Менеджер пишет `config.json` с версиями (как в v1) через `pods/exec` в контейнер синхронизации и выполняет там `rclone copy /snapshots/<sid> s3:snapshots/<sid>`.
+2. Менеджер выполняет в контейнере синхронизации через `pods/exec` `rclone move /snapshots/<sid> s3:snapshots/<sid>`: сцена уходит в S3 и не занимает `emptyDir` пода. `config.json` с версиями (как в v1) менеджер пишет в S3 сам — он маленький.
 3. Метаданные — в таблицу `snapshots`.
 
 ### Обучение
@@ -107,6 +107,7 @@ Informers подов (метка `app.kubernetes.io/managed-by=aura`) и нод 
 | `NAMESPACE` | `aura` |
 | `KUBECONFIG` | пусто — ServiceAccount пода; путь к kubeconfig — для запуска вне кластера |
 | `ISAAC_SIM_IMAGE` | `nvcr.io/nvidia/isaac-sim:5.1.0` |
+| `ISAAC_SIM_VERSION` | `5.1.0` — версия Isaac Sim для проверки совместимости снапшотов (`X.Y` или `X.Y.Z`); меняется вместе с `ISAAC_SIM_IMAGE` |
 | `ISAAC_LAB_IMAGE` | `nvcr.io/nvidia/isaac-lab:2.3.2` |
 | `RCLONE_IMAGE` | `rclone/rclone:1.75.2` |
 | `ISAAC_SIM_UID` | `1234` (пользователь `isaac-sim` образа Isaac Sim) |

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -20,8 +21,11 @@ type Config struct {
 	Kubeconfig    string
 	LogLevel      string
 	IsaacSimImage string
-	IsaacLabImage string
-	RcloneImage   string
+	// IsaacSimVersion — версия Isaac Sim для проверки совместимости
+	// снапшотов; меняется вместе с IsaacSimImage.
+	IsaacSimVersion string
+	IsaacLabImage   string
+	RcloneImage     string
 	// IsaacSimUID — uid пользователя образа Isaac Sim. Kubelet создаёт
 	// каталоги hostPath от root, и init-контейнер передаёт этому uid кэш
 	// шейдеров, иначе Isaac Sim не может в него писать.
@@ -45,6 +49,8 @@ type Config struct {
 	AdminPassword string
 }
 
+var versionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+(\.[0-9]+)?$`)
+
 // Load читает конфигурацию из окружения процесса.
 func Load() (*Config, error) {
 	return load(os.Getenv)
@@ -63,6 +69,7 @@ func load(getenv func(string) string) (*Config, error) {
 		Kubeconfig:        str("KUBECONFIG", ""),
 		LogLevel:          str("LOG_LEVEL", "info"),
 		IsaacSimImage:     str("ISAAC_SIM_IMAGE", "nvcr.io/nvidia/isaac-sim:5.1.0"),
+		IsaacSimVersion:   str("ISAAC_SIM_VERSION", "5.1.0"),
 		IsaacLabImage:     str("ISAAC_LAB_IMAGE", "nvcr.io/nvidia/isaac-lab:2.3.2"),
 		RcloneImage:       str("RCLONE_IMAGE", "rclone/rclone:1.75.2"),
 		PlacementStrategy: str("PLACEMENT_STRATEGY", placement.LeastLoaded{}.Name()),
@@ -102,6 +109,9 @@ func load(getenv func(string) string) (*Config, error) {
 		}
 	}
 
+	if !versionPattern.MatchString(cfg.IsaacSimVersion) {
+		errs = append(errs, fmt.Errorf("ISAAC_SIM_VERSION must look like X.Y or X.Y.Z, got %q", cfg.IsaacSimVersion))
+	}
 	if _, err := placement.New(cfg.PlacementStrategy); err != nil {
 		errs = append(errs, fmt.Errorf("PLACEMENT_STRATEGY: %w", err))
 	}
