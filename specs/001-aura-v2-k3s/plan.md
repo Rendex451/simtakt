@@ -55,6 +55,7 @@ scripts/
   scene_server.py          # из прототипа: + /stream/status, /stream/reset
   python                   # exec-обёртка точки входа обучения (ConfigMap aura-train-bin)
   test_scene_server.py
+Dockerfile                 # образ менеджера; собирается на ноде, импортируется в containerd k3s
 web/
   index.html               # из v1, адрес стрима = IP пода
 deploy/

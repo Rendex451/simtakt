@@ -244,10 +244,10 @@ rules:
 | `rbac.yaml` | ServiceAccount, Role, ClusterRole, привязки |
 | `postgres.yaml` | StatefulSet + Service, том — PVC `local-path` на служебной ноде |
 | `seaweedfs.yaml` | SeaweedFS с S3-шлюзом, том — PVC `local-path` на служебной ноде; Service `NodePort` 30333; Job создания бакетов |
-| `manager.yaml` | Deployment (1 реплика, служебная нода) + Service |
+| `manager.yaml` | Deployment (1 реплика, `Recreate`, служебная нода) + Service `NodePort` 30080 для API |
 | `configmap-scene-server.yaml` | Генерируется kustomize из `scripts/scene_server.py` |
 | `configmap-train-bin.yaml` | Генерируется kustomize из `scripts/python` — exec-обёртка точки входа обучения |
 | `secrets.example.yaml` | `aura-s3`, `aura-db`, `aura-jwt` — шаблон, реальные значения не коммитятся. `aura-s3` хранит удалённое хранилище rclone `s3` в переменных `RCLONE_CONFIG_S3_*`: поды AURA получают его через `envFrom`, менеджер и SeaweedFS берут ключи из тех же полей |
 | `kustomization.yaml` | Сборка всего выше |
 
-Служебная нода — сервер k3s: служебные поды выбирают её по метке `node-role.kubernetes.io/control-plane: "true"`, которую k3s ставит сам. S3 доступен пользователям по `NodePort` 30333 на NetBird-адресе служебной ноды (`S3_PUBLIC_ENDPOINT`), потому что сеть сервисов k3s в NetBird не маршрутизируется, а presigned-ссылки открываются с машин пользователей.
+Служебная нода — сервер k3s: служебные поды выбирают её по метке `node-role.kubernetes.io/control-plane: "true"`, которую k3s ставит сам. API менеджера и S3 доступны пользователям по `NodePort` 30080 и 30333 на NetBird-адресе служебной ноды (`S3_PUBLIC_ENDPOINT`), потому что сеть сервисов k3s в NetBird не маршрутизируется, а presigned-ссылки открываются с машин пользователей.

@@ -24,6 +24,7 @@
 - [x] **T013** [P] `internal/k8s`: клиент (in-cluster и kubeconfig для разработки), informers подов (`app.kubernetes.io/managed-by=aura`) и нод (`aura.dev/gpu=true`).
 - [x] **T014** [P] `internal/storage/s3`: put, get, head, list, presign PUT/GET; тесты на минимальном S3 (например, контейнер SeaweedFS в тестах интеграции).
 - [x] **T015** [P] `deploy/k8s`: namespace, runtimeclass, rbac, postgres, seaweedfs (+ Job создания бакетов), secrets.example, kustomization.
+- [x] **T016** `Dockerfile` менеджера и минимальный `manager.yaml` (Deployment на служебной ноде, Service `NodePort` 30080), чтобы менеджер работал в кластере начиная с этой фазы.
 
 **Контрольная точка:** менеджер стартует в кластере, подключается к PostgreSQL и S3, видит ноды.
 
@@ -74,7 +75,7 @@
 ## Фаза 6. Развёртывание и документация [US5]
 
 - [ ] **T060** [P] `deploy/k3s`: скрипты прототипа (`preflight`, `install-server`, `install-agent`) с меткой `aura.dev/gpu=true` и подготовкой каталогов `/var/lib/aura`.
-- [ ] **T061** [P] `manager.yaml`: Deployment на служебной ноде, probes, ресурсы.
+- [ ] **T061** [P] `manager.yaml`: probes и ресурсы (Deployment и Service — из T016).
 - [ ] **T062** README и `API_Reference.md` в настоящем времени; раздел про NetBird Network и другие VPN.
 - [ ] **T063** Прогон `quickstart.md` на чистом кластере.
 
