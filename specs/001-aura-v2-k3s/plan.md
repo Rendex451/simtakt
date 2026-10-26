@@ -52,6 +52,7 @@ pkg/
   placement/               # стратегии размещения (интерфейс + least-loaded)
 scripts/
   scene_server.py          # из прототипа: + /stream/status, /stream/reset
+  python                   # exec-обёртка точки входа обучения (ConfigMap aura-train-bin)
   test_scene_server.py
 web/
   index.html               # из v1, адрес стрима = IP пода
@@ -104,6 +105,7 @@ Informers подов (метка `app.kubernetes.io/managed-by=aura`) и нод 
 | `ISAAC_SIM_IMAGE` | `nvcr.io/nvidia/isaac-sim:5.1.0` |
 | `ISAAC_LAB_IMAGE` | `nvcr.io/nvidia/isaac-lab:2.3.2` |
 | `RCLONE_IMAGE` | `rclone/rclone:<закреплённая версия>` |
+| `ISAAC_SIM_UID` | `1234` (пользователь `isaac-sim` образа Isaac Sim) |
 | `GPU_SLOTS` | `4` |
 | `PLACEMENT_STRATEGY` | `least-loaded` |
 | `KIT_CACHE_MODE` | `per-gpu` (`per-instance` — запасной) |

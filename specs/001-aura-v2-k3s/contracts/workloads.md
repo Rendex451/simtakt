@@ -38,6 +38,7 @@ spec:
       volumeMounts:
         - {name: assets-cache, mountPath: /cache/assets}
         - {name: snapshots, mountPath: /snapshots}
+        - {name: kit-cache, mountPath: /cache/kit}
     - name: sync                         # нативный sidecar: держит rclone для выгрузки снапшотов через exec
       image: <RCLONE_IMAGE>
       restartPolicy: Always
@@ -55,6 +56,8 @@ spec:
         - --/app/livestream/publicEndpointAddress=$(POD_IP)
         - --exec
         - /workspace/scripts/scene_server.py
+        - --/persistent/isaac/asset_root/default=/data/assets/nvidia/isaac/5.1
+        - --/persistent/isaac/asset_root/cloud=/data/assets/nvidia/isaac/5.1
         - --/aura/snapshotId=<sid>       # только если инстанс из снапшота
       env:
         - name: POD_IP
@@ -68,11 +71,17 @@ spec:
         - {containerPort: 49100, protocol: TCP}
         - {containerPort: 47998, protocol: UDP}
         - {containerPort: 8111, protocol: TCP}
-      readinessProbe:
+      startupProbe:                      # зависший старт → kubelet перезапускает контейнер, IP пода сохраняется
         httpGet: {path: /health, port: 8111}
         initialDelaySeconds: 30
         periodSeconds: 10
-        failureThreshold: 90
+        timeoutSeconds: 5
+        failureThreshold: 90             # до 15 минут: первый старт с пустым кэшем шейдеров долгий
+      readinessProbe:
+        httpGet: {path: /health, port: 8111}
+        periodSeconds: 10
+        timeoutSeconds: 5
+        failureThreshold: 3
       volumeMounts:
         - {name: scripts, mountPath: /workspace/scripts, readOnly: true}
         - {name: assets-cache, mountPath: /data/assets, readOnly: true}
@@ -89,9 +98,11 @@ spec:
       hostPath: {path: /var/lib/aura/kit-cache/<gpu-uuid>/session, type: DirectoryOrCreate}   # per-instance: .../session/<id>
 ```
 
-**Скрипт `fetch`:** для каждого префикса ассетов — `flock /cache/assets/.lock-<префикс> rclone sync s3:assets/<префикс> /cache/assets/<префикс>`; если задан снапшот — `rclone copy s3:snapshots/<sid> /snapshots/<sid>`. Любая ошибка — ненулевой код, под не стартует, статус инстанса `failed` с причиной.
+**Скрипт `fetch`:** `chown <ISAAC_SIM_UID>:<ISAAC_SIM_UID> /cache/kit`; для каждого префикса ассетов — `flock /cache/assets/.lock-<префикс> rclone sync s3:assets/<префикс> /cache/assets/<префикс>`; если задан снапшот — `rclone copy s3:snapshots/<sid> /snapshots/<sid>`. Любая ошибка — ненулевой код, под не стартует, статус инстанса `failed` с причиной.
 
-**Владелец каталогов** `/var/lib/aura/...` на нодах должен разрешать запись пользователю образа Isaac Sim; проверяется на стенде (задача в `tasks.md`).
+**Права на кэш шейдеров.** Kubelet создаёт каталог `hostPath` с `DirectoryOrCreate` от `root` с правами `0755`, а `fsGroup` на `hostPath` не действует. Образ Isaac Sim работает от пользователя с uid `ISAAC_SIM_UID`, поэтому `fetch` (образ rclone работает от root) передаёт ему каталог кэша. Кэш ассетов пишет `fetch` от root, а Isaac Sim только читает его — передача прав не нужна. Образ Isaac Lab работает от root, у обучения `chown` нет.
+
+**Пустая аннотация `aura.dev/gpu-uuid`** не даёт ошибки: под стартует без карты. `SessionPod` и `TrainingJob` не строят под без карты. Несуществующий UUID даёт `StartError` с сообщением `failed to get device handle from UUID`.
 
 ## Job обучения
 
@@ -155,6 +166,7 @@ spec:
             - {name: AURA_JOB_ID, value: <id>}
             - {name: AURA_OUTPUT_DIR, value: /output}
             - {name: AURA_RESUME_FROM, value: /resume}   # только если resume_from
+            - {name: PATH, value: "/aura/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
             # + пользовательские переменные (ключи AURA_* и NVIDIA_* запрещены)
           volumeMounts:
             - {name: code, mountPath: /workspace/code, readOnly: true}
@@ -162,13 +174,17 @@ spec:
             - {name: output, mountPath: /output}
             - {name: resume, mountPath: /resume, readOnly: true}
             - {name: kit-cache, mountPath: /isaac-sim/kit/cache}
+            - {name: train-bin, mountPath: /aura/bin, readOnly: true}
       volumes:
         - {name: code, emptyDir: {}}
         - {name: output, emptyDir: {}}
         - {name: resume, emptyDir: {}}
         - {name: assets-cache, hostPath: {path: /var/lib/aura/cache/assets, type: DirectoryOrCreate}}
         - {name: kit-cache, hostPath: {path: /var/lib/aura/kit-cache/<gpu-uuid>/training, type: DirectoryOrCreate}}
+        - {name: train-bin, configMap: {name: aura-train-bin, defaultMode: 0755}}
 ```
+
+**Точка входа.** В образе Isaac Lab нет `python` в `PATH`, а `isaaclab.sh -p` и `/isaac-sim/python.sh` запускают Python дочерним процессом shell, и SIGTERM до него не доходит. `/aura/bin/python` из ConfigMap `aura-train-bin` готовит то же окружение, что `python.sh`, и заменяет себя интерпретатором Isaac Sim через `exec`: Python становится PID 1, получает SIGTERM и сам отдаёт код выхода. Команда из запроса (`["python", "scripts/train.py", ...]`) выполняется без изменений.
 
 **Статусы:** из состояния контейнера `train`: код 0 → `succeeded`; 75 → `checkpointed`; `OOMKilled` → `failed` (`oom_killed: true`); 137/143 после остановки через API → `stopped`; иной код → `failed`. Код выхода фиксируется в таблице `jobs`, как только informer его увидел.
 
@@ -230,5 +246,6 @@ rules:
 | `seaweedfs.yaml` | SeaweedFS с S3-шлюзом + Service, том на служебной ноде; Job создания бакетов |
 | `manager.yaml` | Deployment (1 реплика, служебная нода) + Service |
 | `configmap-scene-server.yaml` | Генерируется kustomize из `scripts/scene_server.py` |
+| `configmap-train-bin.yaml` | Генерируется kustomize из `scripts/python` — exec-обёртка точки входа обучения |
 | `secrets.example.yaml` | `aura-s3`, `aura-db`, `aura-jwt` — шаблон, реальные значения не коммитятся |
 | `kustomization.yaml` | Сборка всего выше |

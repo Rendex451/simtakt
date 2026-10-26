@@ -10,11 +10,11 @@
 
 - [x] **T000** Манифесты и инструкция для проверок T001–T004 на стенде: `deploy/spikes/`.
 - [x] **T001** Проверить выдачу карты через аннотацию: под с `runtimeClassName: nvidia`, аннотацией `aura.dev/gpu-uuid` и `NVIDIA_VISIBLE_DEVICES` из Downward API, без `nvidia.com/gpu`; `nvidia-smi` в контейнере показывает ровно эту карту. Device plugin на ноде удалён.
-- [ ] **T002** Проверить сессию Isaac Sim с таким способом выдачи карты: стрим открывается, `NVIDIA_DRIVER_CAPABILITIES=all` даёт рендер и кодирование видео; две сессии на одной карте работают с общим кэшем шейдеров (закрывает второй вопрос «Требует уточнения» в спецификации).
+- [x] **T002** Проверить сессию Isaac Sim с таким способом выдачи карты: стрим открывается, `NVIDIA_DRIVER_CAPABILITIES=all` даёт рендер и кодирование видео; две сессии на одной карте работают с общим кэшем шейдеров (закрывает второй вопрос «Требует уточнения» в спецификации).
 - [x] **T003** Проверить права на каталоги `/var/lib/aura/kit-cache` и `/var/lib/aura/cache/assets` для пользователя образа Isaac Sim (при необходимости — `fsGroup` или подготовка каталогов при установке ноды).
 - [x] **T004** Выбрать и проверить образ Isaac Lab 2.x, совместимый с Isaac Sim 5.1, и его точку входа; зафиксировать в `ISAAC_LAB_IMAGE` (закрывает «Требует уточнения» в спецификации).
 
-**Контрольная точка:** допущения плана подтверждены или план обновлён.
+**Контрольная точка:** допущения плана подтверждены или план обновлён. Результаты — в [research.md](research.md).
 
 ## Фаза 1. Основа
 
@@ -39,8 +39,8 @@
 
 ## Фаза 3. Инстансы [US1]
 
-- [ ] **T030** [P] `internal/k8s/podspec.SessionPod`: под по `contracts/workloads.md`; тесты на метки, аннотации, Downward API, `restartPolicy`, тома для режимов кэша, аргументы снапшота.
-- [ ] **T031** [P] Вычисление статуса инстанса из пода (чистая функция): `creating`, `fetching`, `starting`, `ready`, `restarting`, `stopped`, `failed`; тесты.
+- [ ] **T030** [P] `internal/k8s/podspec.SessionPod`: под по `contracts/workloads.md`; тесты на метки, аннотации, Downward API, `restartPolicy`, тома для режимов кэша, аргументы снапшота и корня ассетов, probes; под без карты не строится.
+- [ ] **T031** [P] Вычисление статуса инстанса из пода (чистая функция): `creating`, `fetching`, `starting`, `ready`, `restarting`, `stopped`, `failed`; `StartError` (неверный UUID карты) → `failed` с причиной; тесты.
 - [ ] **T032** `service/instance`: create (синхронный `id` + фон), list, get, delete, restart поверх k8s и allocator; события в `events`.
 - [ ] **T033** Прокси `scene/load`, `scene/reset`, `script/exec`, `stream/reset` по IP пода; логи из `pods/log`; `health`.
 - [ ] **T034** [P] `scripts/scene_server.py`: эндпоинты `/stream/status` и `/stream/reset` из прототипа + тесты на заглушках; ConfigMap генерируется kustomize.
@@ -51,17 +51,18 @@
 
 ## Фаза 4. Ассеты и снапшоты [US3]
 
-- [ ] **T040** [P] Скрипт `fetch` для init-контейнера (ассеты под `flock`, снапшот) и его тест в контейнере rclone.
+- [ ] **T040** [P] Скрипт `fetch` для init-контейнера (`chown` кэша шейдеров, ассеты под `flock`, снапшот) и его тест в контейнере rclone.
 - [ ] **T041** `service/asset`: `GET /assets`, `POST /assets/uploads` (presigned PUT).
 - [ ] **T042** `service/snapshot` поверх S3 и PostgreSQL: создание (экспорт → `config.json` и `rclone copy` через `pods/exec` в контейнер `sync`), список, получение, удаление; проверка совместимости из v1.
 - [ ] **T043** Создание инстанса из снапшота на любой ноде (init `fetch` + `--/aura/snapshotId`).
 - [ ] **T044** Разовый скрипт миграции снапшотов и пользователей из v1.
+- [ ] **T045** Ассеты NVIDIA в S3 (FR-046): скрипт копирования выбранных префиксов `Assets/Isaac/5.1` в `assets/nvidia/isaac/5.1/` с машины с доступом к облаку NVIDIA; проверка на стенде, что сессия и обучение Cartpole берут ассеты из кэша ноды, включая способ передать корень ассетов коду обучения.
 
 **Контрольная точка:** SC-004 — снапшот с одной ноды открывается на другой.
 
 ## Фаза 5. Обучение [US4]
 
-- [ ] **T050** [P] `podspec.TrainingJob` по `contracts/workloads.md`; тесты.
+- [ ] **T050** [P] `podspec.TrainingJob` по `contracts/workloads.md`; `scripts/python` (exec-обёртка); тесты.
 - [ ] **T051** [P] Вычисление статуса обучения из Job и пода, включая код 75 и `OOMKilled`; тесты.
 - [ ] **T052** `GET /code/{sha256}`; приём архива в `POST /jobs` (multipart, лимит 100 МБ, sha256, пропуск загрузки при наличии).
 - [ ] **T053** `service/job`: create, list, get, logs (`follow`), stop (удаление пода с grace), delete; запись в `jobs` и фиксация кода выхода.
