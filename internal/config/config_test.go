@@ -39,7 +39,7 @@ func TestLoad_defaults(t *testing.T) {
 		IsaacSimUID:       1234,
 		GPUSlots:          4,
 		PlacementStrategy: "least-loaded",
-		KitCacheMode:      KitCachePerGPU,
+		KitCacheMode:      "per-gpu",
 		ReservationTTL:    10 * time.Minute,
 		S3Endpoint:        "http://seaweedfs-s3.aura:8333",
 		S3PublicEndpoint:  "http://seaweedfs-s3.aura:8333",
@@ -69,7 +69,7 @@ func TestLoad_overrides(t *testing.T) {
 		t.Fatalf("load: %v", err)
 	}
 	if cfg.Namespace != "aura-dev" || cfg.Kubeconfig != "/home/dev/.kube/aura" || cfg.IsaacLabImage != "registry.local/isaac-lab:2.3.1" ||
-		cfg.IsaacSimUID != 1000 || cfg.GPUSlots != 2 || cfg.KitCacheMode != KitCachePerInstance ||
+		cfg.IsaacSimUID != 1000 || cfg.GPUSlots != 2 || cfg.KitCacheMode != "per-instance" ||
 		cfg.ReservationTTL != 90*time.Second || cfg.AdminPassword != "admin" ||
 		cfg.S3PublicEndpoint != "http://100.120.128.103:30333" {
 		t.Errorf("overrides not applied: %+v", *cfg)

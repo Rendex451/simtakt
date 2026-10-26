@@ -9,13 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"aura-mngr/internal/k8s/podspec"
 	"aura-mngr/pkg/placement"
-)
-
-// Режимы кэша шейдеров (FR-045).
-const (
-	KitCachePerGPU      = "per-gpu"
-	KitCachePerInstance = "per-instance"
 )
 
 type Config struct {
@@ -71,7 +66,7 @@ func load(getenv func(string) string) (*Config, error) {
 		IsaacLabImage:     str("ISAAC_LAB_IMAGE", "nvcr.io/nvidia/isaac-lab:2.3.2"),
 		RcloneImage:       str("RCLONE_IMAGE", "rclone/rclone:1.75.2"),
 		PlacementStrategy: str("PLACEMENT_STRATEGY", placement.LeastLoaded{}.Name()),
-		KitCacheMode:      str("KIT_CACHE_MODE", KitCachePerGPU),
+		KitCacheMode:      str("KIT_CACHE_MODE", podspec.KitCachePerGPU),
 		S3Endpoint:        str("S3_ENDPOINT", ""),
 		S3PublicEndpoint:  str("S3_PUBLIC_ENDPOINT", ""),
 		S3AccessKey:       str("S3_ACCESS_KEY", ""),
@@ -110,8 +105,8 @@ func load(getenv func(string) string) (*Config, error) {
 	if _, err := placement.New(cfg.PlacementStrategy); err != nil {
 		errs = append(errs, fmt.Errorf("PLACEMENT_STRATEGY: %w", err))
 	}
-	if cfg.KitCacheMode != KitCachePerGPU && cfg.KitCacheMode != KitCachePerInstance {
-		errs = append(errs, fmt.Errorf("KIT_CACHE_MODE must be %q or %q, got %q", KitCachePerGPU, KitCachePerInstance, cfg.KitCacheMode))
+	if cfg.KitCacheMode != podspec.KitCachePerGPU && cfg.KitCacheMode != podspec.KitCachePerInstance {
+		errs = append(errs, fmt.Errorf("KIT_CACHE_MODE must be %q or %q, got %q", podspec.KitCachePerGPU, podspec.KitCachePerInstance, cfg.KitCacheMode))
 	}
 	for _, req := range []struct{ name, value string }{
 		{"S3_ENDPOINT", cfg.S3Endpoint},
