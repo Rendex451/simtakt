@@ -308,8 +308,9 @@ func TestSessionPod_snapshot(t *testing.T) {
 	if !slices.Contains(container(p, SessionContainer).Args, "--/aura/snapshotId=warehouse-v3") {
 		t.Error("snapshot argument is missing")
 	}
-	if !strings.Contains(container(p, FetchContainer).Args[0], "rclone copy 's3:snapshots/warehouse-v3' '/snapshots/warehouse-v3'") {
-		t.Errorf("fetch script does not download the snapshot:\n%s", container(p, FetchContainer).Args[0])
+	fetchScript := container(p, FetchContainer).Args[0]
+	if !strings.Contains(fetchScript, "rclone copy 's3:snapshots/warehouse-v3' '/snapshots/warehouse-v3'\nchown -R 1234:1234 /snapshots") {
+		t.Errorf("fetch script does not download the snapshot or chown it:\n%s", fetchScript)
 	}
 }
 
@@ -365,6 +366,7 @@ func TestFetchScript(t *testing.T) {
 	want := strings.Join([]string{
 		"set -eu",
 		"chown 1234:1234 /cache/kit",
+		"chown -R 1234:1234 /snapshots",
 		"flock '/cache/assets/.lock-g1_29dof' rclone sync 's3:assets/g1_29dof/' '/cache/assets/g1_29dof/'",
 		"flock '/cache/assets/.lock-nvidia_isaac_5.1_Isaac_Robots' rclone sync 's3:assets/nvidia/isaac/5.1/Isaac/Robots/' '/cache/assets/nvidia/isaac/5.1/Isaac/Robots/'",
 	}, "\n")

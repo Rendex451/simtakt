@@ -109,14 +109,15 @@ func KitCacheHostPath(mode, gpuUUID, id string) string {
 	return p
 }
 
-// FetchScript — команда init-контейнера fetch: передаёт кэш шейдеров
-// пользователю образа Isaac Sim, синхронизирует префиксы ассетов в кэш ноды
-// под блокировкой и скачивает снапшот. Любая ошибка завершает контейнер с
-// ненулевым кодом, и под не стартует.
+// FetchScript — команда init-контейнера fetch: передаёт кэш шейдеров и
+// каталог снапшотов пользователю образа Isaac Sim, синхронизирует префиксы
+// ассетов в кэш ноды под блокировкой и скачивает снапшот. Любая ошибка
+// завершает контейнер с ненулевым кодом, и под не стартует.
 func FetchScript(uid int, assets []string, snapshotID string) string {
 	lines := []string{
 		"set -eu",
 		fmt.Sprintf("chown %d:%d /cache/kit", uid, uid),
+		fmt.Sprintf("chown -R %d:%d /snapshots", uid, uid),
 	}
 	for _, prefix := range assets {
 		lock := "/cache/assets/.lock-" + strings.ReplaceAll(strings.TrimSuffix(prefix, "/"), "/", "_")
@@ -124,8 +125,10 @@ func FetchScript(uid int, assets []string, snapshotID string) string {
 			shellQuote(lock), shellQuote("s3:assets/"+prefix), shellQuote("/cache/assets/"+prefix)))
 	}
 	if snapshotID != "" {
-		lines = append(lines, fmt.Sprintf("rclone copy %s %s",
-			shellQuote("s3:snapshots/"+snapshotID), shellQuote("/snapshots/"+snapshotID)))
+		lines = append(lines,
+			fmt.Sprintf("rclone copy %s %s", shellQuote("s3:snapshots/"+snapshotID), shellQuote("/snapshots/"+snapshotID)),
+			fmt.Sprintf("chown -R %d:%d /snapshots", uid, uid),
+		)
 	}
 	return strings.Join(lines, "\n")
 }
