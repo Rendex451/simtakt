@@ -24,6 +24,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes"
 	corelisters "k8s.io/client-go/listers/core/v1"
@@ -37,6 +38,7 @@ var (
 	ErrNotRunning = errors.New("instance has no pod")
 	// ErrProdRequiresAdmin — инстанс в prod создаёт только admin.
 	ErrProdRequiresAdmin = errors.New("forbidden: prod requires admin")
+	ErrBusy              = errors.New("instance operation is already in progress")
 )
 
 var (
@@ -60,9 +62,10 @@ type AssetChecker interface {
 
 // SnapshotInfo — то, что инстанс берёт из снапшота, если запрос этого не задал.
 type SnapshotInfo struct {
-	Name   string
-	Env    string
-	Assets []string
+	Name     string
+	Env      string
+	Assets   []string
+	HasScene bool
 	// Warning — снапшот сделан на другой минорной версии Isaac Sim.
 	Warning string
 }
@@ -105,6 +108,8 @@ type CreateRequest struct {
 	SnapshotID string
 	Assets     []string
 	Restart    string
+	// snapshotHasScene приходит из метаданных снапшота, а не от клиента.
+	snapshotHasScene bool
 }
 
 // Instance — инстанс, каким его отдаёт API.
@@ -130,6 +135,19 @@ type Instance struct {
 // создание не удалось.
 type pending struct {
 	inst Instance
+	// override — удаление и его ошибки имеют приоритет над старым подом в кэше.
+	override   bool
+	deleted    bool
+	deletedUID types.UID
+}
+
+// operation связывает фоновое создание/перезапуск с запросом удаления.
+// Поля читаются под s.mu; done закрывается после завершения запроса к k8s.
+type operation struct {
+	done            chan struct{}
+	deleting        bool
+	pod             *corev1.Pod
+	observedDeletes map[types.UID]bool
 }
 
 type Service struct {
@@ -146,8 +164,9 @@ type Service struct {
 	http     *http.Client
 	sceneURL func(podIP string) string
 
-	mu      sync.Mutex
-	pending map[string]*pending
+	mu         sync.Mutex
+	pending    map[string]*pending
+	operations map[string]*operation
 
 	bg sync.WaitGroup
 }
@@ -157,9 +176,10 @@ func New(kube kubernetes.Interface, pods corelisters.PodLister, alloc Allocator,
 	return &Service{
 		kube: kube, pods: pods, alloc: alloc, assets: assets, snapshots: snapshots, events: events, cfg: cfg,
 		now: time.Now, newID: randomID,
-		http:     &http.Client{Timeout: 5 * time.Minute},
-		sceneURL: sceneServerURL,
-		pending:  map[string]*pending{},
+		http:       &http.Client{Timeout: 5 * time.Minute},
+		sceneURL:   sceneServerURL,
+		pending:    map[string]*pending{},
+		operations: map[string]*operation{},
 	}
 }
 
@@ -203,7 +223,7 @@ func (s *Service) session(id string, req CreateRequest, r gpu.Reservation) podsp
 	return podspec.Session{
 		Namespace: s.cfg.Namespace, ID: id, Name: req.Name, Env: req.Env, Owner: req.Owner,
 		Node: r.Node, GPUUUID: r.GPUUUID, GPUIndex: r.GPUIndex,
-		SnapshotID: req.SnapshotID, Assets: req.Assets, Restart: req.Restart,
+		SnapshotID: req.SnapshotID, SnapshotHasScene: req.snapshotHasScene, Assets: req.Assets, Restart: req.Restart,
 		CreatedAt:     s.now(),
 		IsaacSimImage: s.cfg.IsaacSimImage, RcloneImage: s.cfg.RcloneImage,
 		IsaacSimUID: s.cfg.IsaacSimUID, KitCacheMode: s.cfg.KitCacheMode,
@@ -231,6 +251,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (Instance, erro
 			req.Assets = info.Assets
 		}
 		warning = info.Warning
+		req.snapshotHasScene = info.HasScene
 	}
 	if req.Env == "" {
 		req.Env = "dev"
@@ -272,12 +293,15 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (Instance, erro
 	}
 	s.mu.Lock()
 	s.pending[id] = &pending{inst: inst}
+	op := &operation{done: make(chan struct{})}
+	s.operations[id] = op
 	s.mu.Unlock()
 
 	s.bg.Add(1)
 	go func() {
 		defer s.bg.Done()
-		s.createPod(inst, pod)
+		defer s.finishOperation(id, op)
+		s.createPod(inst, pod, op)
 	}()
 	slog.Info("instance creation started", slog.String("instance_id", id), slog.String("node", r.Node), slog.String("gpu_uuid", r.GPUUUID))
 	out := inst
@@ -312,17 +336,41 @@ func decisionPayload(d placement.Decision, req CreateRequest) map[string]any {
 
 // createPod создаёт под; при ошибке снимает резерв и оставляет инстанс в
 // failed с причиной.
-func (s *Service) createPod(inst Instance, pod *corev1.Pod) {
+func (s *Service) createPod(inst Instance, pod *corev1.Pod, op *operation) {
+	if s.deleting(op) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	if _, err := s.kube.CoreV1().Pods(s.cfg.Namespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
-		s.alloc.Release(inst.ID)
-		s.fail(inst.ID, fmt.Sprintf("failed to create pod: %v", err))
+	created, err := s.kube.CoreV1().Pods(s.cfg.Namespace).Create(ctx, pod, metav1.CreateOptions{})
+	if err != nil {
+		if !s.deleting(op) {
+			s.alloc.Release(inst.ID)
+			s.fail(inst.ID, fmt.Sprintf("failed to create pod: %v", err))
+		}
 		slog.Error("failed to create instance pod", slog.String("instance_id", inst.ID), slog.Any("error", err))
 		return
 	}
+	s.mu.Lock()
+	op.pod = created
+	s.mu.Unlock()
 	s.record(repository.Event{Kind: podspec.KindInstance, ObjectID: inst.ID, Type: "created", Node: inst.Node, GPUUUID: inst.GPUUUID,
 		Payload: map[string]any{"pod": pod.Name}})
+}
+
+func (s *Service) deleting(op *operation) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return op.deleting
+}
+
+func (s *Service) finishOperation(id string, op *operation) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	close(op.done)
+	if !op.deleting {
+		delete(s.operations, id)
+	}
 }
 
 func (s *Service) fail(id, reason string) {
@@ -399,9 +447,17 @@ func (s *Service) List(context.Context) ([]Instance, error) {
 	}
 	s.mu.Lock()
 	for id, p := range s.pending {
-		if _, ok := byID[id]; ok {
-			delete(s.pending, id) // под появился в кэше
+		if p.deleted {
+			delete(byID, id)
 			continue
+		}
+		if _, ok := byID[id]; ok {
+			if !p.override {
+				if s.operations[id] == nil {
+					delete(s.pending, id)
+				}
+				continue
+			}
 		}
 		byID[id] = p.inst
 	}
@@ -421,14 +477,20 @@ func (s *Service) List(context.Context) ([]Instance, error) {
 }
 
 func (s *Service) Get(_ context.Context, id string) (Instance, error) {
-	if p := s.podOf(id); p != nil {
-		s.mu.Lock()
-		delete(s.pending, id)
-		s.mu.Unlock()
-		return fromPod(p), nil
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if p := s.pending[id]; p != nil && p.deleted {
+		return Instance{}, fmt.Errorf("%w: %s", ErrNotFound, id)
+	}
+	if p, ok := s.pending[id]; ok && p.override {
+		return p.inst, nil
+	}
+	if p := s.podOf(id); p != nil {
+		if s.operations[id] == nil {
+			delete(s.pending, id)
+		}
+		return fromPod(p), nil
+	}
 	if p, ok := s.pending[id]; ok {
 		return p.inst, nil
 	}
@@ -437,6 +499,11 @@ func (s *Service) Get(_ context.Context, id string) (Instance, error) {
 
 // Pod — под инстанса из кэша (для логов и прокси к scene_server).
 func (s *Service) Pod(id string) (*corev1.Pod, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p := s.pending[id]; p != nil && p.deleted {
+		return nil, fmt.Errorf("%w: %s", ErrNotFound, id)
+	}
 	if p := s.podOf(id); p != nil {
 		return p, nil
 	}
@@ -457,38 +524,127 @@ func (s *Service) Delete(ctx context.Context, id string, a Actor) error {
 		return ErrForbidden
 	}
 	s.mu.Lock()
-	delete(s.pending, id)
-	s.mu.Unlock()
-	s.alloc.Release(id)
-
-	if p := s.podOf(id); p != nil {
-		if err := s.kube.CoreV1().Pods(s.cfg.Namespace).Delete(ctx, p.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-			return fmt.Errorf("failed to delete pod of %s: %w", id, err)
-		}
+	if p := s.pending[id]; p != nil && p.deleted {
+		s.mu.Unlock()
+		return nil
 	}
-	s.record(repository.Event{Kind: podspec.KindInstance, ObjectID: id, Type: "deleted", Node: inst.Node, GPUUUID: inst.GPUUUID,
-		Payload: map[string]any{"by": a.Username}})
-	slog.Info("instance deleted", slog.String("instance_id", id), slog.String("by", a.Username))
+	op := s.operations[id]
+	if op != nil && op.deleting {
+		s.mu.Unlock()
+		return nil
+	}
+	if op == nil {
+		op = &operation{done: make(chan struct{})}
+		close(op.done)
+		s.operations[id] = op
+	}
+	op.deleting = true
+	inst.Status, inst.Reason = StatusStopped, "deleting"
+	s.pending[id] = &pending{inst: inst, override: true}
+	s.mu.Unlock()
+	s.bg.Add(1)
+	go func() {
+		defer s.bg.Done()
+		// Не отменяем Create HTTP-запрос: сервер мог принять его до отмены.
+		// После его завершения прямой GET видит под даже раньше informer.
+		<-op.done
+		removed, err := s.deletePod(inst)
+		if err != nil {
+			s.fail(id, err.Error())
+			s.mu.Lock()
+			delete(s.operations, id)
+			s.mu.Unlock()
+			slog.Error("failed to delete instance", slog.String("instance_id", id), slog.Any("error", err))
+			return
+		}
+		s.alloc.Release(id)
+		s.mu.Lock()
+		// Пока informer отдаёт старый под, надгробие не даёт ему снова
+		// появиться в API или стать источником очередного перезапуска.
+		if removed == nil {
+			removed = op.pod
+		}
+		if removed == nil {
+			removed = s.podOf(id)
+		}
+		if removed != nil && !op.observedDeletes[removed.UID] {
+			s.pending[id] = &pending{inst: inst, override: true, deleted: true, deletedUID: removed.UID}
+		} else {
+			delete(s.pending, id)
+		}
+		delete(s.operations, id)
+		s.mu.Unlock()
+		s.record(repository.Event{Kind: podspec.KindInstance, ObjectID: id, Type: "deleted", Node: inst.Node, GPUUUID: inst.GPUUUID,
+			Payload: map[string]any{"by": a.Username}})
+		slog.Info("instance deleted", slog.String("instance_id", id), slog.String("by", a.Username))
+	}()
 	return nil
+}
+
+func (s *Service) deletePod(inst Instance) (*corev1.Pod, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.PodTimeout+time.Minute)
+	defer cancel()
+	pods := s.kube.CoreV1().Pods(s.cfg.Namespace)
+	name := podspec.SessionPodName(inst.Name, inst.ID)
+	p, err := pods.Get(ctx, name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to find pod for deletion: %w", err)
+	}
+	if err := pods.Delete(ctx, name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &p.UID}}); err != nil && !apierrors.IsNotFound(err) {
+		return nil, fmt.Errorf("failed to delete pod: %w", err)
+	}
+	if err := wait.PollUntilContextTimeout(ctx, 100*time.Millisecond, s.cfg.PodTimeout, true, func(ctx context.Context) (bool, error) {
+		_, err := pods.Get(ctx, name, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			return true, nil
+		}
+		return false, err
+	}); err != nil {
+		return nil, fmt.Errorf("pod deletion did not finish: %w", err)
+	}
+	return p, nil
 }
 
 // Restart пересоздаёт под инстанса с той же спецификацией на той же карте.
 // IP пода и адрес стрима меняются. Слот карты держится всё время пересоздания.
 func (s *Service) Restart(ctx context.Context, id string, a Actor) error {
-	old := s.podOf(id)
-	if old == nil {
-		if _, err := s.Get(ctx, id); err != nil {
-			return err
-		}
-		return ErrNotRunning
+	inst, err := s.Get(ctx, id)
+	if err != nil {
+		return err
 	}
-	inst := fromPod(old)
 	if !mayChange(inst, a) {
 		return ErrForbidden
 	}
-	if _, err := s.alloc.Hold(old); err != nil {
-		return fmt.Errorf("failed to hold gpu slot of %s: %w", id, err)
+	s.mu.Lock()
+	if p := s.pending[id]; p != nil && p.deleted {
+		s.mu.Unlock()
+		return fmt.Errorf("%w: %s", ErrNotFound, id)
 	}
+	if s.operations[id] != nil {
+		s.mu.Unlock()
+		return ErrBusy
+	}
+	op := &operation{done: make(chan struct{})}
+	s.operations[id] = op
+	s.mu.Unlock()
+	old := s.podOf(id)
+	if old == nil {
+		s.finishOperation(id, op)
+		return ErrNotRunning
+	}
+	if _, err := s.alloc.Hold(old); err != nil {
+		s.finishOperation(id, op)
+		return fmt.Errorf("%w: failed to hold gpu slot of %s: %v", ErrBusy, id, err)
+	}
+	s.mu.Lock()
+	if !op.deleting {
+		inst.Status, inst.Reason = StatusRestarting, ""
+		s.pending[id] = &pending{inst: inst}
+	}
+	s.mu.Unlock()
 	fresh := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: old.Name, Namespace: old.Namespace,
@@ -504,17 +660,20 @@ func (s *Service) Restart(ctx context.Context, id string, a Actor) error {
 	s.bg.Add(1)
 	go func() {
 		defer s.bg.Done()
-		if err := s.recreate(old, fresh); err != nil {
+		defer s.finishOperation(id, op)
+		if err := s.recreate(old, fresh, op); err != nil {
+			if s.deleting(op) {
+				return
+			}
 			s.alloc.Release(id)
+			s.fail(id, err.Error())
 			slog.Error("failed to restart instance", slog.String("instance_id", id), slog.Any("error", err))
-			s.record(repository.Event{Kind: podspec.KindInstance, ObjectID: id, Type: StatusFailed, Node: inst.Node, GPUUUID: inst.GPUUUID,
-				Payload: map[string]any{"reason": err.Error()}})
 		}
 	}()
 	return nil
 }
 
-func (s *Service) recreate(old, fresh *corev1.Pod) error {
+func (s *Service) recreate(old, fresh *corev1.Pod, op *operation) error {
 	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.PodTimeout+time.Minute)
 	defer cancel()
 	pods := s.kube.CoreV1().Pods(old.Namespace)
@@ -527,10 +686,37 @@ func (s *Service) recreate(old, fresh *corev1.Pod) error {
 	}); err != nil {
 		return fmt.Errorf("old pod was not deleted: %w", err)
 	}
-	if _, err := pods.Create(ctx, fresh, metav1.CreateOptions{}); err != nil {
+	if s.deleting(op) {
+		return nil
+	}
+	created, err := pods.Create(ctx, fresh, metav1.CreateOptions{})
+	if err != nil {
 		return fmt.Errorf("failed to create new pod: %w", err)
 	}
+	s.mu.Lock()
+	op.pod = created
+	s.mu.Unlock()
 	return nil
+}
+
+// OnPodDelete завершает защиту от устаревших записей informer. UID отличает
+// удаление старого пода при restart от удаления последнего созданного пода.
+func (s *Service) OnPodDelete(p *corev1.Pod) {
+	if p.Labels[podspec.LabelKind] != podspec.KindInstance {
+		return
+	}
+	id := p.Labels[podspec.LabelID]
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if op := s.operations[id]; op != nil {
+		if op.observedDeletes == nil {
+			op.observedDeletes = map[types.UID]bool{}
+		}
+		op.observedDeletes[p.UID] = true
+	}
+	if pending := s.pending[id]; pending != nil && pending.deleted && pending.deletedUID == p.UID {
+		delete(s.pending, id)
+	}
 }
 
 // OnPodUpdate пишет в журнал смену статуса инстанса. Вызывается из

@@ -55,6 +55,7 @@ func (f *fakeInstances) Proxy(_ context.Context, _, _, path string, body []byte)
 type memStore struct {
 	mu      sync.Mutex
 	objects map[string][]byte // bucket/key
+	headErr error
 }
 
 func newMemStore() *memStore { return &memStore{objects: map[string][]byte{}} }
@@ -84,6 +85,18 @@ func (m *memStore) Delete(_ context.Context, bucket, key string) error {
 	delete(m.objects, bucket+"/"+key)
 	return nil
 }
+func (m *memStore) Head(_ context.Context, bucket, key string) (s3.Object, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.headErr != nil {
+		return s3.Object{}, m.headErr
+	}
+	b, ok := m.objects[bucket+"/"+key]
+	if !ok {
+		return s3.Object{}, s3.ErrNotFound
+	}
+	return s3.Object{Key: key, Size: int64(len(b))}, nil
+}
 func (m *memStore) keys() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -97,16 +110,17 @@ func (m *memStore) keys() []string {
 
 // fakeExec выгружает «сцену» в memStore, как rclone move в контейнере sync.
 type fakeExec struct {
-	store   *memStore
-	pod     string
-	cmd     []string
-	err     error
-	partial bool // выгрузить часть и упасть
+	store      *memStore
+	pod        string
+	cmd        []string
+	err        error
+	partial    bool // выгрузить часть и упасть
+	skipUpload bool
 }
 
 func (f *fakeExec) Exec(ctx context.Context, _, pod, container string, cmd []string) error {
 	f.pod, f.cmd = pod+"/"+container, cmd
-	if f.err == nil || f.partial {
+	if !f.skipUpload && (f.err == nil || f.partial) {
 		sid := strings.TrimPrefix(cmd[2], "/snapshots/")
 		_ = f.store.Put(ctx, s3.BucketSnapshots, sid+"/scene.usd", strings.NewReader("#usda 1.0\n"), 10)
 	}
@@ -285,6 +299,7 @@ func TestCreate_failures(t *testing.T) {
 		{"instance without pod", func(f *fixture) { f.inst.pod = nil }, instance.ErrNotRunning},
 		{"upload fails midway", func(f *fixture) { f.exec.err, f.exec.partial = errors.New("rclone: exit 1"), true }, nil},
 		{"metadata write fails", func(f *fixture) { f.repo.createErr = errors.New("db is down") }, nil},
+		{"upload reports success without scene", func(f *fixture) { f.exec.skipUpload = true }, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -369,14 +384,16 @@ func TestList(t *testing.T) {
 
 func TestResolver_Lookup(t *testing.T) {
 	repo := newMemRepo()
+	store := newMemStore()
 	for _, r := range []repository.Snapshot{
 		{ID: "same", Name: "a", Env: "prod", Assets: []string{"g1_29dof/"}, IsaacVersion: "5.1.0"},
 		{ID: "minor", Name: "b", Env: "dev", IsaacVersion: "5.0.0"},
 		{ID: "major", Name: "c", Env: "dev", IsaacVersion: "4.5.0"},
 	} {
 		_ = repo.Create(context.Background(), r)
+		_ = store.Put(context.Background(), s3.BucketSnapshots, r.ID+"/config.json", strings.NewReader(`{}`), 2)
 	}
-	res := NewResolver(repo, "5.1.0")
+	res := NewResolver(repo, store, "5.1.0")
 	tests := []struct {
 		sid         string
 		want        instance.SnapshotInfo
@@ -400,6 +417,45 @@ func TestResolver_Lookup(t *testing.T) {
 			got.Warning = ""
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("Lookup = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestResolverRequiredFiles(t *testing.T) {
+	backendError := errors.New("S3 unavailable")
+	tests := []struct {
+		name     string
+		hasScene bool
+		files    map[string]string
+		headErr  error
+		wantErr  error
+	}{
+		{"config only", false, map[string]string{"config.json": "{}"}, nil, nil},
+		{"scene", true, map[string]string{"config.json": "{}", "scene.usd": "#usda 1.0"}, nil, nil},
+		{"missing config", false, nil, nil, ErrNotFound},
+		{"missing scene", true, map[string]string{"config.json": "{}"}, nil, ErrNotFound},
+		{"empty config", false, map[string]string{"config.json": ""}, nil, ErrIncomplete},
+		{"empty scene", true, map[string]string{"config.json": "{}", "scene.usd": ""}, nil, ErrIncomplete},
+		{"S3 error", true, nil, backendError, backendError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, store := newMemRepo(), newMemStore()
+			_ = repo.Create(context.Background(), repository.Snapshot{ID: "saved", Name: "scene", Env: "dev", HasScene: tt.hasScene, IsaacVersion: "5.1.0"})
+			for key, body := range tt.files {
+				_ = store.Put(context.Background(), s3.BucketSnapshots, "saved/"+key, strings.NewReader(body), int64(len(body)))
+			}
+			store.headErr = tt.headErr
+			info, err := NewResolver(repo, store, "5.1.0").Lookup(context.Background(), "saved")
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("error = %v, want %v", err, tt.wantErr)
+			}
+			if err == nil && info.HasScene != tt.hasScene {
+				t.Errorf("has_scene = %v", info.HasScene)
+			}
+			if tt.headErr != nil && errors.Is(err, ErrNotFound) {
+				t.Error("S3 outage reported as missing snapshot")
 			}
 		})
 	}

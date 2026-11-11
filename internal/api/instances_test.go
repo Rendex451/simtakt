@@ -194,6 +194,8 @@ func TestCreateInstance_errors(t *testing.T) {
 		{instance.ErrProdRequiresAdmin, http.StatusForbidden},
 		{fmt.Errorf("%w: 0123456789ab", snapshot.ErrNotFound), http.StatusNotFound},
 		{fmt.Errorf("%w: snapshot 4.5.0", snapshot.ErrIncompatible), http.StatusConflict},
+		{snapshot.ErrIncomplete, http.StatusConflict},
+		{instance.ErrBusy, http.StatusConflict},
 		{placement.ErrGPUFull, http.StatusConflict},
 		{placement.ErrNodeFull, http.StatusConflict},
 		{gpu.ErrNodeNotReady, http.StatusConflict},

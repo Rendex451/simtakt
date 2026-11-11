@@ -61,7 +61,8 @@ type Session struct {
 	GPUUUID  string
 	GPUIndex int
 
-	SnapshotID string
+	SnapshotID       string
+	SnapshotHasScene bool
 	// Assets — префиксы бакета assets, каждый оканчивается на «/».
 	Assets  []string
 	Restart string
@@ -113,22 +114,25 @@ func KitCacheHostPath(mode, gpuUUID, id string) string {
 // каталог снапшотов пользователю образа Isaac Sim, синхронизирует префиксы
 // ассетов в кэш ноды под блокировкой и скачивает снапшот. Любая ошибка
 // завершает контейнер с ненулевым кодом, и под не стартует.
-func FetchScript(uid int, assets []string, snapshotID string) string {
+func FetchScript(uid int, assets []string, snapshotID string, hasScene bool) string {
 	lines := []string{
 		"set -eu",
 		fmt.Sprintf("chown %d:%d /cache/kit", uid, uid),
 		fmt.Sprintf("chown -R %d:%d /snapshots", uid, uid),
 	}
 	for _, prefix := range assets {
-		lock := "/cache/assets/.lock-" + strings.ReplaceAll(strings.TrimSuffix(prefix, "/"), "/", "_")
 		lines = append(lines, fmt.Sprintf("flock %s rclone sync %s %s",
-			shellQuote(lock), shellQuote("s3:assets/"+prefix), shellQuote("/cache/assets/"+prefix)))
+			shellQuote("/cache/assets/.aura-sync.lock"), shellQuote("s3:assets/"+prefix), shellQuote("/cache/assets/"+prefix)))
 	}
 	if snapshotID != "" {
 		lines = append(lines,
 			fmt.Sprintf("rclone copy %s %s", shellQuote("s3:snapshots/"+snapshotID), shellQuote("/snapshots/"+snapshotID)),
-			fmt.Sprintf("chown -R %d:%d /snapshots", uid, uid),
+			fmt.Sprintf("test -s %s || { echo 'snapshot config.json is missing or empty' >&2; exit 1; }", shellQuote("/snapshots/"+snapshotID+"/config.json")),
 		)
+		if hasScene {
+			lines = append(lines, fmt.Sprintf("test -s %s || { echo 'snapshot scene.usd is missing or empty' >&2; exit 1; }", shellQuote("/snapshots/"+snapshotID+"/scene.usd")))
+		}
+		lines = append(lines, fmt.Sprintf("chown -R %d:%d /snapshots", uid, uid))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -215,9 +219,10 @@ func SessionPod(s Session) (*corev1.Pod, error) {
 	if s.SnapshotID != "" {
 		annotations[AnnotationSnapshot] = s.SnapshotID
 		args = append(args, "--/aura/snapshotId="+s.SnapshotID)
+		args = append(args, "--/aura/snapshotHasScene="+strconv.FormatBool(s.SnapshotHasScene))
 	}
 
-	healthProbe := corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: "/health", Port: intstr.FromInt32(SceneServerPort)}}
+	healthProbe := corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: "/ready", Port: intstr.FromInt32(SceneServerPort)}}
 	s3 := []corev1.EnvFromSource{{SecretRef: &corev1.SecretEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: S3Secret}}}}
 
 	return &corev1.Pod{
@@ -238,7 +243,7 @@ func SessionPod(s Session) (*corev1.Pod, error) {
 					Image:           s.RcloneImage,
 					ImagePullPolicy: corev1.PullIfNotPresent,
 					Command:         []string{"/bin/sh", "-c"},
-					Args:            []string{FetchScript(s.IsaacSimUID, s.Assets, s.SnapshotID)},
+					Args:            []string{FetchScript(s.IsaacSimUID, s.Assets, s.SnapshotID, s.SnapshotHasScene)},
 					EnvFrom:         s3,
 					VolumeMounts: []corev1.VolumeMount{
 						{Name: "assets-cache", MountPath: "/cache/assets"},

@@ -211,8 +211,8 @@ func TestSessionPod_restartPolicy(t *testing.T) {
 func TestSessionPod_probes(t *testing.T) {
 	c := container(mustPod(t, baseSession()), SessionContainer)
 	for name, p := range map[string]*corev1.Probe{"startup": c.StartupProbe, "readiness": c.ReadinessProbe} {
-		if p == nil || p.HTTPGet == nil || p.HTTPGet.Path != "/health" || p.HTTPGet.Port.IntValue() != 8111 || p.TimeoutSeconds != 5 {
-			t.Errorf("%s probe = %+v, want GET :8111/health with 5s timeout", name, p)
+		if p == nil || p.HTTPGet == nil || p.HTTPGet.Path != "/ready" || p.HTTPGet.Port.IntValue() != 8111 || p.TimeoutSeconds != 5 {
+			t.Errorf("%s probe = %+v, want GET :8111/ready with 5s timeout", name, p)
 		}
 	}
 	if total := c.StartupProbe.InitialDelaySeconds + c.StartupProbe.PeriodSeconds*c.StartupProbe.FailureThreshold; total < 900 {
@@ -309,8 +309,28 @@ func TestSessionPod_snapshot(t *testing.T) {
 		t.Error("snapshot argument is missing")
 	}
 	fetchScript := container(p, FetchContainer).Args[0]
-	if !strings.Contains(fetchScript, "rclone copy 's3:snapshots/warehouse-v3' '/snapshots/warehouse-v3'\nchown -R 1234:1234 /snapshots") {
+	if !strings.Contains(fetchScript, "rclone copy 's3:snapshots/warehouse-v3' '/snapshots/warehouse-v3'") ||
+		!strings.Contains(fetchScript, "test -s '/snapshots/warehouse-v3/config.json'") ||
+		!strings.HasSuffix(fetchScript, "chown -R 1234:1234 /snapshots") {
 		t.Errorf("fetch script does not download the snapshot or chown it:\n%s", fetchScript)
+	}
+}
+
+func TestSessionPod_requiredSnapshotScene(t *testing.T) {
+	s := baseSession()
+	s.SnapshotID, s.SnapshotHasScene = "saved", true
+	p := mustPod(t, s)
+	if !slices.Contains(container(p, SessionContainer).Args, "--/aura/snapshotHasScene=true") {
+		t.Error("missing required-scene flag")
+	}
+	script := container(p, FetchContainer).Args[0]
+	if !strings.Contains(script, "test -s '/snapshots/saved/scene.usd'") {
+		t.Error("fetch does not require the snapshot scene")
+	}
+	s.SnapshotHasScene = false
+	p = mustPod(t, s)
+	if !slices.Contains(container(p, SessionContainer).Args, "--/aura/snapshotHasScene=false") || strings.Contains(container(p, FetchContainer).Args[0], "test -s '/snapshots/saved/scene.usd'") {
+		t.Error("config-only snapshot requires a scene")
 	}
 }
 
@@ -362,13 +382,13 @@ func TestSessionPodName(t *testing.T) {
 }
 
 func TestFetchScript(t *testing.T) {
-	got := FetchScript(1234, []string{"g1_29dof/", "nvidia/isaac/5.1/Isaac/Robots/"}, "")
+	got := FetchScript(1234, []string{"g1_29dof/", "nvidia/isaac/5.1/Isaac/Robots/"}, "", false)
 	want := strings.Join([]string{
 		"set -eu",
 		"chown 1234:1234 /cache/kit",
 		"chown -R 1234:1234 /snapshots",
-		"flock '/cache/assets/.lock-g1_29dof' rclone sync 's3:assets/g1_29dof/' '/cache/assets/g1_29dof/'",
-		"flock '/cache/assets/.lock-nvidia_isaac_5.1_Isaac_Robots' rclone sync 's3:assets/nvidia/isaac/5.1/Isaac/Robots/' '/cache/assets/nvidia/isaac/5.1/Isaac/Robots/'",
+		"flock '/cache/assets/.aura-sync.lock' rclone sync 's3:assets/g1_29dof/' '/cache/assets/g1_29dof/'",
+		"flock '/cache/assets/.aura-sync.lock' rclone sync 's3:assets/nvidia/isaac/5.1/Isaac/Robots/' '/cache/assets/nvidia/isaac/5.1/Isaac/Robots/'",
 	}, "\n")
 	if got != want {
 		t.Errorf("FetchScript =\n%s\nwant\n%s", got, want)

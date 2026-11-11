@@ -103,7 +103,7 @@ func main() {
 	go nodeDiscovery.Run(ctx)
 	assets := asset.New(store)
 	snapshotRepo := repository.NewSnapshots(pool)
-	instances := instance.New(kube, kubeCache.Pods(), allocator, assets, snapshot.NewResolver(snapshotRepo, cfg.IsaacSimVersion),
+	instances := instance.New(kube, kubeCache.Pods(), allocator, assets, snapshot.NewResolver(snapshotRepo, store, cfg.IsaacSimVersion),
 		repository.NewEvents(pool), instance.Config{
 			Namespace:     cfg.Namespace,
 			IsaacSimImage: cfg.IsaacSimImage,
@@ -122,6 +122,14 @@ func main() {
 			newPod, ok2 := newObj.(*corev1.Pod)
 			if ok1 && ok2 {
 				instances.OnPodUpdate(oldPod, newPod)
+			}
+		},
+		DeleteFunc: func(obj any) {
+			if tombstone, ok := obj.(cache.DeletedFinalStateUnknown); ok {
+				obj = tombstone.Obj
+			}
+			if pod, ok := obj.(*corev1.Pod); ok {
+				instances.OnPodDelete(pod)
 			}
 		},
 	}); err != nil {

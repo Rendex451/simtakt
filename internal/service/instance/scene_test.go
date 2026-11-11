@@ -98,7 +98,7 @@ func TestProxy_errors(t *testing.T) {
 
 func TestHealth_ok(t *testing.T) {
 	scene := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"status":"ready"}`))
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	}))
 	defer scene.Close()
 	f := newFixture(t, 4)
@@ -106,6 +106,21 @@ func TestHealth_ok(t *testing.T) {
 	inst := runningInstance(t, f, "10.142.1.21")
 	if h, err := f.svc.Health(context.Background(), inst.ID); err != nil || h.SceneServerStatus != "ok" {
 		t.Errorf("Health = %+v, %v", h, err)
+	}
+}
+
+func TestHealthChecksJSONStatus(t *testing.T) {
+	for _, body := range []string{`{"status":"starting"}`, `{"status":"error","reason":"restore failed"}`, `{}`, `not JSON`} {
+		t.Run(body, func(t *testing.T) {
+			scene := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(body)) }))
+			defer scene.Close()
+			f := newFixture(t, 4)
+			f.svc.sceneURL = func(string) string { return scene.URL }
+			inst := runningInstance(t, f, "10.142.1.21")
+			if h, err := f.svc.Health(context.Background(), inst.ID); err != nil || h.SceneServerStatus != "starting_or_offline" {
+				t.Errorf("health = %+v, %v", h, err)
+			}
+		})
 	}
 }
 

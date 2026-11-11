@@ -10,7 +10,8 @@ scene_server.py — запускается через: isaac-sim --exec /workspa
   POST /scene/reset       — перезагрузить текущую сцену
   POST /scene/export      — экспортировать текущую сцену в файл (для снапшотов)
   POST /script/exec       — выполнить Python-скрипт в контексте Isaac Sim
-  GET  /health            — healthcheck
+  GET  /health            — доступность API и состояние сцены
+  GET  /ready             — готовность сцены (200 или 503)
   GET  /info              — метаданные инстанса
   GET  /stream/status     — расширения стриминга и их настройки
   POST /stream/reset      — перезапустить расширение WebRTC-стриминга
@@ -27,6 +28,7 @@ import carb.settings
 import omni
 import omni.kit.app
 import omni.usd
+from fastapi.responses import JSONResponse
 from omni.services.core import main as svc
 from omni.services.core.routers import ServiceAPIRouter  # Импортируем класс роутера
 from pydantic import BaseModel
@@ -38,21 +40,34 @@ router = ServiceAPIRouter()
 # ─── Загрузка сцены из снапшота при старте ────────────────────────────────────
 
 SNAPSHOT_ID = None
+SNAPSHOT_STATE = "none"
+SNAPSHOT_ERROR = None
+
+
+async def _open_stage(scene_path):
+    """Kit сообщает об отказе через (success, error), а не только исключением."""
+    ok, error = await omni.usd.get_context().open_stage_async(scene_path)
+    if not ok:
+        raise RuntimeError(error or f"failed to open stage: {scene_path}")
 
 
 async def _load_snapshot_async(snap_id: str, scene_path: str):
     """Дождаться готовности Omniverse и открыть USD-сцену снапшота."""
-    # Дожидаемся хотя бы одного апдейта приложения, чтобы USD-контекст был готов.
-    app = omni.kit.app.get_app()
-    next_update = getattr(app, "next_update_async", None) or getattr(
-        app, "get_next_update_async", None
-    )
-    if next_update is not None:
-        await next_update()
+    global SNAPSHOT_STATE, SNAPSHOT_ERROR
+    SNAPSHOT_STATE = "loading"
     try:
-        await omni.usd.get_context().open_stage_async(scene_path)
+        # USD-контекст готов после первого апдейта приложения.
+        app = omni.kit.app.get_app()
+        next_update = getattr(app, "next_update_async", None) or getattr(
+            app, "get_next_update_async", None
+        )
+        if next_update is not None:
+            await next_update()
+        await _open_stage(scene_path)
+        SNAPSHOT_STATE, SNAPSHOT_ERROR = "loaded", None
         print(f"[scene_server] Snapshot {snap_id} scene loaded: {scene_path}")
     except Exception as e:  # noqa: BLE001
+        SNAPSHOT_STATE, SNAPSHOT_ERROR = "failed", str(e)
         print(f"[scene_server] Failed to load snapshot {snap_id} scene: {e}")
 
 
@@ -61,7 +76,7 @@ def _load_snapshot_on_start():
     Если инстанс запущен из снапшота (передан --/aura/snapshotId=<id>),
     планируем загрузку сохранённой USD-сцены на цикле событий приложения.
     """
-    global SNAPSHOT_ID
+    global SNAPSHOT_ID, SNAPSHOT_STATE, SNAPSHOT_ERROR
     settings = carb.settings.get_settings()
     snap_id = settings.get_as_string("/aura/snapshotId")
     if not snap_id:
@@ -70,9 +85,15 @@ def _load_snapshot_on_start():
     SNAPSHOT_ID = snap_id
     scene_path = f"/snapshots/{snap_id}/scene.usd"
     if not os.path.exists(scene_path):
+        if settings.get_as_bool("/aura/snapshotHasScene"):
+            SNAPSHOT_STATE, SNAPSHOT_ERROR = "failed", f"snapshot scene is missing: {scene_path}"
+            print(f"[scene_server] {SNAPSHOT_ERROR}")
+            return
+        SNAPSHOT_STATE = "config_only"
         print(f"[scene_server] Snapshot {snap_id} has no saved scene, starting fresh")
         return
 
+    SNAPSHOT_STATE = "loading"
     print(f"[scene_server] Restoring snapshot {snap_id}: scheduling load of {scene_path}")
     # Нельзя блокировать импорт: откладываем открытие сцены на event loop Kit.
     _schedule(_load_snapshot_async(snap_id, scene_path))
@@ -115,7 +136,7 @@ class ScriptRequest(BaseModel):
 async def load_scene(req: LoadRequest):
     """Загрузить USD-сцену без перезапуска симулятора."""
     try:
-        await omni.usd.get_context().open_stage_async(req.scene_path)
+        await _open_stage(req.scene_path)
         return {"status": "ok", "stage": req.scene_path}
     except Exception as e:  # noqa: BLE001
         return {"status": "error", "detail": str(e)}
@@ -128,7 +149,7 @@ async def reset_scene():
         url = omni.usd.get_context().get_stage_url()
         if not url:
             return {"status": "error", "detail": "no stage loaded"}
-        await omni.usd.get_context().open_stage_async(url)
+        await _open_stage(url)
         return {"status": "ok", "stage": url}
     except Exception as e:  # noqa: BLE001
         return {"status": "error", "detail": str(e)}
@@ -173,11 +194,23 @@ async def health():
     ctx = omni.usd.get_context()
     stage = ctx.get_stage()
     return {
-        "status": "ok" if stage is not None else "starting",
+        "status": "error" if SNAPSHOT_STATE == "failed" else (
+            "ok" if stage is not None and SNAPSHOT_STATE != "loading" else "starting"
+        ),
         "stage": ctx.get_stage_url() if stage is not None else None,
         "snapshot_id": SNAPSHOT_ID,
+        "restore_status": SNAPSHOT_STATE,
+        "reason": SNAPSHOT_ERROR,
         "timestamp": time.time(),
     }
+
+
+@router.get("/ready")
+async def ready():
+    # HTTP-probe kubelet не читает JSON. /health остаётся доступен для
+    # диагностики, а код /ready учитывает завершение восстановления сцены.
+    payload = await health()
+    return JSONResponse(content=payload, status_code=200 if payload["status"] == "ok" else 503)
 
 
 @router.get("/info")
@@ -281,9 +314,10 @@ svc.register_router(router)
 try:
     _load_snapshot_on_start()
 except Exception as e:  # noqa: BLE001
-    print(f"[scene_server] Snapshot restore skipped due to error: {e}")
+    SNAPSHOT_STATE, SNAPSHOT_ERROR = "failed", str(e)
+    print(f"[scene_server] Snapshot restore failed: {e}")
 
 print(
     "[scene_server] Ready: /scene/load | /scene/reset | /scene/export | /script/exec | /health | /info"
-    " | /stream/status | /stream/reset"
+    " | /ready | /stream/status | /stream/reset"
 )

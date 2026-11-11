@@ -60,6 +60,9 @@ class FakeSettings:
     def get(self, path):
         return self.values.get(path)
 
+    def get_as_bool(self, path):
+        return bool(self.values.get(path, False))
+
 
 class FakeExtensionManager:
     """Замена менеджера расширений Kit: хранит включённость и журнал вызовов."""
@@ -143,7 +146,7 @@ def _build_modules(harness):
             return None
 
         async def open_stage_async(self, path):
-            return True
+            return True, ""
 
     usd.get_context = lambda: FakeContext()
 
@@ -182,6 +185,18 @@ def _build_modules(harness):
 
     pydantic.BaseModel = BaseModel
     mods["pydantic"] = pydantic
+
+    responses = types.ModuleType("fastapi.responses")
+
+    class JSONResponse:
+        def __init__(self, content, status_code=200):
+            self.content, self.status_code = content, status_code
+
+    responses.JSONResponse = JSONResponse
+    fastapi = types.ModuleType("fastapi")
+    fastapi.responses = responses
+    mods["fastapi"] = fastapi
+    mods["fastapi.responses"] = responses
 
     return mods
 
@@ -227,6 +242,7 @@ def test_registers_all_endpoints(clean_modules):
         ("POST", "/scene/export"),
         ("POST", "/script/exec"),
         ("GET", "/health"),
+        ("GET", "/ready"),
         ("GET", "/info"),
         ("GET", "/stream/status"),
         ("POST", "/stream/reset"),
@@ -248,15 +264,20 @@ def test_missing_scene_file_starts_fresh(clean_modules):
     assert module.SNAPSHOT_ID == "a1b2c3"
     assert harness.scheduled == [], "без файла сцены грузить нечего"
     assert len(harness.registered_routers) == 1
+    assert module.SNAPSHOT_STATE == "config_only"
 
 
 def test_endpoints_survive_a_broken_snapshot_restore(clean_modules):
     """Регрессия: падение восстановления снапшота не должно уносить с собой API."""
+    import asyncio
+
     module, harness = load_scene_server(snapshot_id="a1b2c3", settings_raise=True)
 
     assert len(harness.registered_routers) == 1, "эндпоинты должны быть зарегистрированы"
     assert set(harness.registered_routers[0].routes) >= {("GET", "/health")}
     assert module.SNAPSHOT_ID is None
+    assert module.SNAPSHOT_STATE == "failed"
+    assert asyncio.run(module.ready()).status_code == 503
 
 
 def test_health_reports_starting_without_stage(clean_modules):
@@ -269,6 +290,88 @@ def test_health_reports_starting_without_stage(clean_modules):
     assert payload["status"] == "starting"
     assert payload["stage"] is None
     assert payload["snapshot_id"] is None
+
+
+@pytest.mark.parametrize("operation", ["load", "reset"])
+@pytest.mark.parametrize("result", [(True, ""), (False, "cannot open USD"), RuntimeError("USD error")])
+def test_scene_open_result(clean_modules, operation, result):
+    import asyncio
+
+    module, _ = load_scene_server()
+    ctx = mock.Mock()
+    ctx.get_stage_url.return_value = "/scene.usd"
+    ctx.open_stage_async = mock.AsyncMock()
+    if isinstance(result, Exception):
+        ctx.open_stage_async.side_effect = result
+    else:
+        ctx.open_stage_async.return_value = result
+    with mock.patch.object(module.omni.usd, "get_context", return_value=ctx):
+        if operation == "load":
+            payload = asyncio.run(module.load_scene(types.SimpleNamespace(scene_path="/scene.usd")))
+        else:
+            payload = asyncio.run(module.reset_scene())
+    success = not isinstance(result, Exception) and result[0]
+    assert payload["status"] == ("ok" if success else "error")
+    if not success:
+        assert payload["detail"]
+
+
+@pytest.mark.parametrize("state,stage_present,expected", [
+    ("none", False, 503),
+    ("none", True, 200),
+    ("config_only", True, 200),
+    ("loading", True, 503),
+    ("failed", True, 503),
+    ("loaded", True, 200),
+])
+def test_readiness_checks_restore_state(clean_modules, state, stage_present, expected):
+    import asyncio
+
+    module, _ = load_scene_server()
+    module.SNAPSHOT_STATE = state
+    ctx = mock.Mock()
+    ctx.get_stage.return_value = object() if stage_present else None
+    ctx.get_stage_url.return_value = "/scene.usd"
+    with mock.patch.object(module.omni.usd, "get_context", return_value=ctx):
+        response = asyncio.run(module.ready())
+    assert response.status_code == expected
+    assert response.content["restore_status"] == state
+
+
+def test_missing_required_snapshot_scene_is_not_ready(clean_modules):
+    import asyncio
+
+    module, _ = load_scene_server(snapshot_id="lost", settings={"/aura/snapshotHasScene": True})
+    assert module.SNAPSHOT_STATE == "failed"
+    assert "missing" in module.SNAPSHOT_ERROR
+    assert asyncio.run(module.ready()).status_code == 503
+
+
+@pytest.mark.parametrize("result", [(True, ""), (False, "cannot open USD"), RuntimeError("USD error")])
+def test_snapshot_restore_result(clean_modules, result, capsys):
+    import asyncio
+
+    module, _ = load_scene_server(snapshot_id="saved", scene_exists=True)
+    capsys.readouterr()
+    ctx = mock.Mock()
+    ctx.get_stage.return_value = object()
+    ctx.get_stage_url.return_value = "/snapshots/saved/scene.usd"
+    ctx.open_stage_async = mock.AsyncMock()
+    if isinstance(result, Exception):
+        ctx.open_stage_async.side_effect = result
+    else:
+        ctx.open_stage_async.return_value = result
+    with mock.patch.object(module.omni.usd, "get_context", return_value=ctx):
+        # Даже уже открытая стартовая сцена не делает восстановление готовым.
+        assert asyncio.run(module.ready()).status_code == 503
+        asyncio.run(module._load_snapshot_async("saved", "/snapshots/saved/scene.usd"))
+        response = asyncio.run(module.ready())
+    success = not isinstance(result, Exception) and result[0]
+    assert response.status_code == (200 if success else 503)
+    assert module.SNAPSHOT_STATE == ("loaded" if success else "failed")
+    assert ("scene loaded:" in capsys.readouterr().out) == success
+    if not success:
+        assert module.SNAPSHOT_ERROR
 
 
 def test_prints_its_own_fingerprint(clean_modules, capsys):

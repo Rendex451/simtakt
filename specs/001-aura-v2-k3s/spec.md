@@ -104,7 +104,7 @@ AURA управляет интерактивными сессиями Isaac Sim 
 - **FR-006** Флаги запуска Isaac Sim сохраняются из v1: `runheadless.sh`, порт `scene_server` 8111, `--exec scene_server.py`; `NVIDIA_DRIVER_CAPABILITIES=all`.
 - **FR-007** Прокси `scene/load`, `scene/reset`, `script/exec` работает по IP пода, как в v1 по NetBird IP.
 - **FR-008** `POST /instances/{id}/stream/reset` вызывает `POST /stream/reset` в `scene_server`.
-- **FR-009** Статус инстанса вычисляется из фазы пода, готовности контейнера и readiness probe `scene_server` `/health`. Startup probe на тот же `/health` перезапускает контейнер, если старт не завершился за 15 минут.
+- **FR-009** Статус инстанса вычисляется из фазы пода, готовности контейнера и readiness probe `scene_server` `/ready`. Готовность требует загруженную сцену и успешное завершение восстановления снапшота; `/health` сообщает состояние независимо от готовности. Startup probe на `/ready` перезапускает контейнер, если старт не завершился за 15 минут.
 - **FR-010** Логи инстанса отдаются из Kubernetes API (`pods/log`).
 
 ### Карты и размещение

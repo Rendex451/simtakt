@@ -30,6 +30,7 @@ var (
 	ErrForbidden = errors.New("only the owner or an admin may delete this snapshot")
 	// ErrIncompatible — снапшот сделан на другой мажорной версии Isaac Sim.
 	ErrIncompatible = errors.New("incompatible snapshot version")
+	ErrIncomplete   = errors.New("snapshot has an empty required file")
 )
 
 // idPattern — как в v1: id попадает в пути (/snapshots/<id>/) и в аргументы
@@ -68,6 +69,7 @@ type Store interface {
 	Put(ctx context.Context, bucket, key string, body io.ReadSeeker, size int64) error
 	List(ctx context.Context, bucket, prefix string) ([]s3.Object, error)
 	Delete(ctx context.Context, bucket, key string) error
+	Head(ctx context.Context, bucket, key string) (s3.Object, error)
 }
 
 // Repo — метаданные снапшотов (repository.Snapshots).
@@ -178,6 +180,11 @@ func (s *Service) Create(ctx context.Context, instanceID, name, description stri
 		if err := s.exec.Exec(ctx, s.cfg.Namespace, pod.Name, podspec.SyncContainer, cmd); err != nil {
 			s.cleanup(sid)
 			return Metadata{}, fmt.Errorf("failed to upload snapshot %s: %w", sid, err)
+		}
+		obj, err := s.store.Head(ctx, s3.BucketSnapshots, prefix+sceneFile)
+		if err != nil || obj.Size <= 0 {
+			s.cleanup(sid)
+			return Metadata{}, fmt.Errorf("uploaded snapshot %s has no nonempty scene.usd (head error: %v)", sid, err)
 		}
 	}
 
@@ -349,16 +356,20 @@ func (s *Service) Delete(ctx context.Context, sid string, a instance.Actor) erro
 // Resolver отдаёт инстансу то, что он берёт из снапшота (instance.SnapshotLookup).
 type Resolver struct {
 	repo    Repo
+	store   Store
 	version string
 }
 
 // NewResolver — version: текущая версия Isaac Sim (ISAAC_SIM_VERSION).
-func NewResolver(repo Repo, version string) *Resolver {
-	return &Resolver{repo: repo, version: version}
+func NewResolver(repo Repo, store Store, version string) *Resolver {
+	return &Resolver{repo: repo, store: store, version: version}
 }
 
 // Lookup находит снапшот и проверяет совместимость его версии с текущей.
 func (r *Resolver) Lookup(ctx context.Context, sid string) (instance.SnapshotInfo, error) {
+	if err := ValidateID(sid); err != nil {
+		return instance.SnapshotInfo{}, fmt.Errorf("%w: %w", ErrNotFound, err)
+	}
 	rec, err := r.repo.Get(ctx, sid)
 	if errors.Is(err, repository.ErrSnapshotNotFound) {
 		return instance.SnapshotInfo{}, fmt.Errorf("%w: %s", ErrNotFound, sid)
@@ -370,7 +381,23 @@ func (r *Resolver) Lookup(ctx context.Context, sid string) (instance.SnapshotInf
 	if err != nil {
 		return instance.SnapshotInfo{}, err
 	}
-	return instance.SnapshotInfo{Name: rec.Name, Env: rec.Env, Assets: rec.Assets, Warning: warn}, nil
+	files := []string{configFile}
+	if rec.HasScene {
+		files = append(files, sceneFile)
+	}
+	for _, file := range files {
+		obj, err := r.store.Head(ctx, s3.BucketSnapshots, sid+"/"+file)
+		if errors.Is(err, s3.ErrNotFound) {
+			return instance.SnapshotInfo{}, fmt.Errorf("%w: %s/%s is missing", ErrNotFound, sid, file)
+		}
+		if err != nil {
+			return instance.SnapshotInfo{}, fmt.Errorf("failed to check snapshot %s/%s: %w", sid, file, err)
+		}
+		if obj.Size <= 0 {
+			return instance.SnapshotInfo{}, fmt.Errorf("%w: %s/%s", ErrIncomplete, sid, file)
+		}
+	}
+	return instance.SnapshotInfo{Name: rec.Name, Env: rec.Env, Assets: rec.Assets, HasScene: rec.HasScene, Warning: warn}, nil
 }
 
 // CheckVersion сравнивает версию Isaac Sim снапшота с текущей, как в v1:

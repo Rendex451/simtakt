@@ -34,7 +34,7 @@ spec:
             - |
               set -eu
               for p in nvidia/isaac/5.1/Isaac/IsaacLab/Robots/Classic/Cartpole/ nvidia/isaac/5.1/Isaac/Environments/Grid/; do
-                lock="/cache/assets/.lock-$(echo "${p%/}" | tr / _)"
+                lock="/cache/assets/.aura-sync.lock"
                 flock "$lock" rclone sync "s3:assets/$p" "/cache/assets/$p"
               done
               find /cache/assets/nvidia -type f | head -50

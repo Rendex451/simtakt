@@ -17,6 +17,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/uuid"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
@@ -102,6 +103,13 @@ func readyGPUNode(name string) *corev1.Node {
 func newFixture(t *testing.T, slots int) *fixture {
 	t.Helper()
 	kube := fake.NewClientset(readyGPUNode("pc-6"))
+	kube.PrependReactor("create", "pods", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		p := action.(k8stesting.CreateAction).GetObject().(*corev1.Pod)
+		if p.UID == "" {
+			p.UID = uuid.NewUUID()
+		}
+		return false, nil, nil
+	})
 	c := k8s.NewCache(kube, "aura", 0)
 	records := gpuList{
 		{Node: "pc-6", Index: 0, UUID: "GPU-a", Name: "RTX A5000", MemoryTotalMB: 24564, Slots: slots, State: gpu.StateActive},
@@ -110,7 +118,7 @@ func newFixture(t *testing.T, slots int) *fixture {
 	alloc := gpu.NewAllocator(records, c.Pods(), c.Nodes(), placement.LeastLoaded{}, 10*time.Minute)
 	events := &memEvents{}
 	snaps := &memSnapshots{byID: map[string]SnapshotInfo{
-		"warehouse-v3": {Name: "v1-baseline", Env: "dev", Assets: []string{"warehouse/"}},
+		"warehouse-v3": {Name: "v1-baseline", Env: "dev", Assets: []string{"warehouse/"}, HasScene: true},
 		"prod-scene":   {Name: "prod-scene", Env: "prod"},
 		"bad-name":     {Name: "has space", Env: "dev"},
 		"older-minor":  {Name: "older", Env: "dev", Warning: "minor version mismatch"},
@@ -125,6 +133,7 @@ func newFixture(t *testing.T, slots int) *fixture {
 			alloc.ObservePod(n.(*corev1.Pod))
 			svc.OnPodUpdate(o.(*corev1.Pod), n.(*corev1.Pod))
 		},
+		DeleteFunc: func(obj any) { svc.OnPodDelete(obj.(*corev1.Pod)) },
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -310,6 +319,9 @@ func TestCreate_fromSnapshot(t *testing.T) {
 			if got := pod.Annotations[podspec.AnnotationSnapshot]; got != tt.req.SnapshotID {
 				t.Errorf("snapshot annotation = %q, want %q", got, tt.req.SnapshotID)
 			}
+			if tt.req.SnapshotID == "warehouse-v3" && !strings.Contains(strings.Join(pod.Spec.Containers[0].Args, " "), "--/aura/snapshotHasScene=true") {
+				t.Error("snapshot has_scene was not passed to the pod")
+			}
 			if got, _ := f.svc.Get(ctx, inst.ID); got.Warning != "" {
 				t.Errorf("Get keeps the create-time warning %q", got.Warning)
 			}
@@ -393,6 +405,7 @@ func TestDelete(t *testing.T) {
 	if err := f.svc.Delete(ctx, inst.ID, Actor{Username: "dev1"}); err != nil {
 		t.Fatal(err)
 	}
+	f.svc.wait()
 	if _, err := f.kube.CoreV1().Pods("aura").Get(ctx, "aura-inst-warehouse-"+inst.ID, metav1.GetOptions{}); err == nil {
 		t.Error("pod still exists after delete")
 	}
@@ -415,6 +428,7 @@ func TestDelete_adminAndFailedInstance(t *testing.T) {
 	if err := f.svc.Delete(ctx, inst.ID, Actor{Username: "admin", Admin: true}); err != nil {
 		t.Fatal(err)
 	}
+	f.svc.wait()
 	if _, err := f.svc.Get(ctx, inst.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("failed instance still listed after delete: %v", err)
 	}

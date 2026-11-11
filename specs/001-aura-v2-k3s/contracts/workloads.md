@@ -59,7 +59,8 @@ spec:
         - /workspace/scripts/scene_server.py
         - --/persistent/isaac/asset_root/default=/data/assets/nvidia/isaac/5.1
         - --/persistent/isaac/asset_root/cloud=/data/assets/nvidia/isaac/5.1
-        - --/aura/snapshotId=<sid>       # только если инстанс из снапшота
+         - --/aura/snapshotId=<sid>       # только если инстанс из снапшота
+         - --/aura/snapshotHasScene=<true|false>  # из метаданных снапшота
       env:
         - name: POD_IP
           valueFrom: {fieldRef: {fieldPath: status.podIP}}
@@ -73,13 +74,13 @@ spec:
         - {containerPort: 47998, protocol: UDP}
         - {containerPort: 8111, protocol: TCP}
       startupProbe:                      # зависший старт → kubelet перезапускает контейнер, IP пода сохраняется
-        httpGet: {path: /health, port: 8111}
+         httpGet: {path: /ready, port: 8111}
         initialDelaySeconds: 30
         periodSeconds: 10
         timeoutSeconds: 5
         failureThreshold: 90             # до 15 минут: первый старт с пустым кэшем шейдеров долгий
       readinessProbe:
-        httpGet: {path: /health, port: 8111}
+         httpGet: {path: /ready, port: 8111}
         periodSeconds: 10
         timeoutSeconds: 5
         failureThreshold: 3
@@ -99,7 +100,9 @@ spec:
       hostPath: {path: /var/lib/aura/kit-cache/<gpu-uuid>/session, type: DirectoryOrCreate}   # per-instance: .../session/<id>
 ```
 
-**Скрипт `fetch`:** `chown <ISAAC_SIM_UID>:<ISAAC_SIM_UID> /cache/kit`; для каждого префикса ассетов — `flock /cache/assets/.lock-<префикс> rclone sync s3:assets/<префикс> /cache/assets/<префикс>`; если задан снапшот — `rclone copy s3:snapshots/<sid> /snapshots/<sid>`. Любая ошибка — ненулевой код, под не стартует, статус инстанса `failed` с причиной. Префикс без объектов для rclone не ошибка (в S3 нет каталогов, `sync` и `copy` завершаются с кодом 0), поэтому существование префиксов ассетов и снапшота проверяет менеджер при создании (`contracts/api.md`).
+**Скрипт `fetch`:** `chown <ISAAC_SIM_UID>:<ISAAC_SIM_UID> /cache/kit`; для каждого префикса ассетов — `flock /cache/assets/.aura-sync.lock rclone sync s3:assets/<префикс> /cache/assets/<префикс>`. Блокировка общая для кэша ноды: родительские и дочерние префиксы изменяют пересекающиеся каталоги. Если задан снапшот — `rclone copy s3:snapshots/<sid> /snapshots/<sid>`, проверка непустого `config.json` и, при `has_scene=true`, непустого `scene.usd`; каталог передаётся пользователю Isaac Sim. Признак `has_scene` передаётся также флагом `--/aura/snapshotHasScene=true|false`. Любая ошибка — ненулевой код, под не стартует, статус инстанса `failed` с причиной. Префикс без объектов для rclone не ошибка, поэтому наличие файлов проверяется и менеджером до резервирования карты, и init-контейнером после скачивания.
+
+**Готовность сцены.** `/health` отвечает HTTP 200, пока работает API, и сообщает состояние сцены и восстановления снапшота. `/ready` отвечает 200 только при наличии сцены и успешном завершении восстановления; ожидание или ошибка дают 503 с причиной. Config-only снапшот не требует `scene.usd`. Результат `open_stage_async` проверяется как `(success, error)`; неудачная загрузка не считается успехом.
 
 **Права на кэш шейдеров.** Kubelet создаёт каталог `hostPath` с `DirectoryOrCreate` от `root` с правами `0755`, а `fsGroup` на `hostPath` не действует. Образ Isaac Sim работает от пользователя с uid `ISAAC_SIM_UID`, поэтому `fetch` (образ rclone работает от root) передаёт ему каталог кэша. Кэш ассетов пишет `fetch` от root, а Isaac Sim только читает его — передача прав не нужна. Образ Isaac Lab работает от root, у обучения `chown` нет.
 

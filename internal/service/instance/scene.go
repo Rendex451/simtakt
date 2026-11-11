@@ -3,6 +3,7 @@ package instance
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -80,9 +81,13 @@ func (s *Service) Health(ctx context.Context, id string) (Health, error) {
 	if err != nil {
 		return Health{}, err
 	}
-	h := Health{Instance: inst, SceneServerStatus: "ok"}
-	if code, _, err := s.Proxy(ctx, id, http.MethodGet, "/health", nil); err != nil || code != http.StatusOK {
-		h.SceneServerStatus = "starting_or_offline"
+	h := Health{Instance: inst, SceneServerStatus: "starting_or_offline"}
+	code, body, err := s.Proxy(ctx, id, http.MethodGet, "/health", nil)
+	var payload struct {
+		Status string `json:"status"`
+	}
+	if err == nil && code == http.StatusOK && json.Unmarshal(body, &payload) == nil && payload.Status == "ok" {
+		h.SceneServerStatus = "ok"
 	}
 	return h, nil
 }

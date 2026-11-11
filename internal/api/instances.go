@@ -98,7 +98,7 @@ func instanceError(w http.ResponseWriter, op string, err error) {
 		errors.Is(err, asset.ErrNotFound), errors.Is(err, snapshot.ErrNotFound):
 		code = http.StatusNotFound
 	case errors.Is(err, placement.ErrGPUFull), errors.Is(err, placement.ErrNodeFull), errors.Is(err, gpu.ErrNodeNotReady),
-		errors.Is(err, instance.ErrNotRunning), errors.Is(err, snapshot.ErrIncompatible):
+		errors.Is(err, instance.ErrNotRunning), errors.Is(err, instance.ErrBusy), errors.Is(err, snapshot.ErrIncompatible), errors.Is(err, snapshot.ErrIncomplete):
 		code = http.StatusConflict
 	case errors.Is(err, placement.ErrNoCapacity):
 		code = http.StatusTooManyRequests

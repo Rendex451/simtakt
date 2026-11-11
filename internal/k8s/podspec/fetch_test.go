@@ -106,7 +106,7 @@ func TestFetchScript_container(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if out, err := e.run(FetchScript(1234, []string{tag + "/robot/"}, sid)); err != nil {
+	if out, err := e.run(FetchScript(1234, []string{tag + "/robot/"}, sid, false)); err != nil {
 		t.Fatalf("fetch: %v\n%s", err, out)
 	}
 
@@ -127,7 +127,7 @@ func TestFetchScript_container(t *testing.T) {
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Errorf("stale file is kept in the cache: %v", err)
 	}
-	if _, err := os.Stat(e.path("assets/.lock-" + tag + "_robot")); err != nil {
+	if _, err := os.Stat(e.path("assets/.aura-sync.lock")); err != nil {
 		t.Errorf("lock file: %v", err)
 	}
 	fi, err := os.Stat(e.path("kit"))
@@ -147,7 +147,7 @@ func TestFetchScript_containerConcurrent(t *testing.T) {
 		e.put(fmt.Sprintf("s3:assets/%s/f%02d.usd", tag, i), strings.Repeat("x", 1<<16))
 	}
 
-	script := FetchScript(1234, []string{tag + "/"}, "")
+	script := FetchScript(1234, []string{tag + "/"}, "", false)
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
 	outs := make([]string, 2)
@@ -171,10 +171,73 @@ func TestFetchScript_containerConcurrent(t *testing.T) {
 
 func TestFetchScript_containerS3Unavailable(t *testing.T) {
 	e := newFetchEnv(t)
-	out, err := e.run(FetchScript(1234, []string{"g1_29dof/"}, ""),
+	out, err := e.run(FetchScript(1234, []string{"g1_29dof/"}, "", false),
 		"RCLONE_CONFIG_S3_ENDPOINT=http://127.0.0.1:1",
 		"RCLONE_RETRIES=1", "RCLONE_LOW_LEVEL_RETRIES=1", "RCLONE_CONTIMEOUT=2s")
 	if err == nil {
 		t.Fatalf("fetch with unreachable S3 succeeded:\n%s", out)
+	}
+}
+
+func TestFetchScript_containerRequiredSnapshotFiles(t *testing.T) {
+	e := newFetchEnv(t)
+	for _, tt := range []struct {
+		name     string
+		hasScene bool
+		files    map[string]string
+		ok       bool
+	}{
+		{"missing config", false, nil, false},
+		{"empty config", false, map[string]string{"config.json": ""}, false},
+		{"config only", false, map[string]string{"config.json": "{}"}, true},
+		{"missing scene", true, map[string]string{"config.json": "{}"}, false},
+		{"empty scene", true, map[string]string{"config.json": "{}", "scene.usd": ""}, false},
+		{"scene", true, map[string]string{"config.json": "{}", "scene.usd": "#usda 1.0"}, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			sid := uniquePrefix()
+			for key, body := range tt.files {
+				e.put("s3:snapshots/"+sid+"/"+key, body)
+			}
+			out, err := e.run(FetchScript(1234, nil, sid, tt.hasScene))
+			if (err == nil) != tt.ok {
+				t.Fatalf("fetch success = %v, want %v: %s", err == nil, tt.ok, out)
+			}
+		})
+	}
+}
+
+func TestFetchScript_overlappingPrefixesShareLock(t *testing.T) {
+	if _, err := exec.LookPath("flock"); err != nil {
+		t.Skip("flock is required")
+	}
+	root := t.TempDir()
+	for _, name := range []string{"assets", "kit", "snapshots", "bin"} {
+		if err := os.Mkdir(filepath.Join(root, name), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, body := range map[string]string{"chown": "#!/bin/sh\nexit 0\n", "rclone": "#!/bin/sh\necho SYNC_RAN\n"} {
+		if err := os.WriteFile(filepath.Join(root, "bin", name), []byte(body), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lock, err := os.OpenFile(filepath.Join(root, "assets", ".aura-sync.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	for _, prefix := range []string{"robot/", "robot/meshes/"} {
+		script := FetchScript(1234, []string{prefix}, "", false)
+		script = strings.NewReplacer("/cache/assets", filepath.Join(root, "assets"), "/cache/kit", filepath.Join(root, "kit"), "/snapshots", filepath.Join(root, "snapshots"), "flock ", "flock -n ").Replace(script)
+		cmd := exec.Command("/bin/sh", "-c", script)
+		cmd.Env = append(os.Environ(), "PATH="+filepath.Join(root, "bin")+":"+os.Getenv("PATH"))
+		out, err := cmd.CombinedOutput()
+		if err == nil || strings.Contains(string(out), "SYNC_RAN") {
+			t.Errorf("%s bypassed cache lock: %v, %s", prefix, err, out)
+		}
 	}
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/smithy-go"
 )
 
 func TestNew_requiresEndpoint(t *testing.T) {
@@ -71,6 +72,49 @@ func TestPresign_usesPublicEndpoint(t *testing.T) {
 
 // TestRoundTrip работает с настоящим S3-совместимым хранилищем, например
 // SeaweedFS: docker run -p 8333:8333 chrislusf/seaweedfs server -s3.
+func TestWorkloadBucketsWritable(t *testing.T) {
+	endpoint := os.Getenv("S3_TEST_ENDPOINT")
+	if endpoint == "" {
+		t.Skip("set S3_TEST_ENDPOINT to run S3 tests")
+	}
+	ak, sk := os.Getenv("S3_TEST_ACCESS_KEY"), os.Getenv("S3_TEST_SECRET_KEY")
+	if ak == "" {
+		ak, sk = "any", "any"
+	}
+	c, err := New(Options{Endpoint: endpoint, AccessKey: ak, SecretKey: sk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	key := fmt.Sprintf("write-probe-%d/data.bin", time.Now().UnixNano())
+	// Проверяется запись данных во все collection, не только наличие бакетов
+	// или запись маленького config.json. TCP readiness и HEAD бакета этого не гарантируют.
+	body := bytes.Repeat([]byte("aura-storage-probe\n"), 1<<16)
+	for _, bucket := range []string{BucketAssets, BucketSnapshots, BucketCode, BucketRuns} {
+		t.Run(bucket, func(t *testing.T) {
+			if _, err := c.api.CreateBucket(ctx, &awss3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
+				apiErr, ok := errors.AsType[smithy.APIError](err)
+				if !ok || apiErr.ErrorCode() != "BucketAlreadyOwnedByYou" {
+					t.Fatal(err)
+				}
+			}
+			t.Cleanup(func() { _ = c.Delete(ctx, bucket, key) })
+			if err := c.Put(ctx, bucket, key, bytes.NewReader(body), int64(len(body))); err != nil {
+				t.Fatal(err)
+			}
+			r, err := c.Get(ctx, bucket, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close()
+			got, err := io.ReadAll(r)
+			if err != nil || !bytes.Equal(got, body) {
+				t.Fatalf("stored data mismatch: %v", err)
+			}
+		})
+	}
+}
+
 func TestRoundTrip(t *testing.T) {
 	endpoint := os.Getenv("S3_TEST_ENDPOINT")
 	if endpoint == "" {
