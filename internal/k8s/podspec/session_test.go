@@ -211,8 +211,8 @@ func TestSessionPod_restartPolicy(t *testing.T) {
 func TestSessionPod_probes(t *testing.T) {
 	c := container(mustPod(t, baseSession()), SessionContainer)
 	for name, p := range map[string]*corev1.Probe{"startup": c.StartupProbe, "readiness": c.ReadinessProbe} {
-		if p == nil || p.HTTPGet == nil || p.HTTPGet.Path != "/ready" || p.HTTPGet.Port.IntValue() != 8111 || p.TimeoutSeconds != 5 {
-			t.Errorf("%s probe = %+v, want GET :8111/ready with 5s timeout", name, p)
+		if p == nil || p.HTTPGet == nil || p.HTTPGet.Path != "/aura/ready" || p.HTTPGet.Port.IntValue() != 8111 || p.TimeoutSeconds != 5 {
+			t.Errorf("%s probe = %+v, want GET :8111/aura/ready with 5s timeout", name, p)
 		}
 	}
 	if total := c.StartupProbe.InitialDelaySeconds + c.StartupProbe.PeriodSeconds*c.StartupProbe.FailureThreshold; total < 900 {

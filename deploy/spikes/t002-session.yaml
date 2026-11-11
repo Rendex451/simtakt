@@ -55,7 +55,7 @@ spec:
         - {containerPort: 47998, protocol: UDP}
         - {containerPort: 8111, protocol: TCP}
       readinessProbe:
-        httpGet: {path: /health, port: 8111}
+        httpGet: {path: /aura/ready, port: 8111}
         initialDelaySeconds: 30
         periodSeconds: 10
         failureThreshold: 90

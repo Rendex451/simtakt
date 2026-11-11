@@ -70,7 +70,7 @@ func (s *Service) Logs(ctx context.Context, id string, tail int64) (io.ReadClose
 	}).Stream(ctx)
 }
 
-// Health — состояние инстанса и ответ его scene_server /health.
+// Health — состояние инстанса и ответ его scene_server /aura/health.
 type Health struct {
 	Instance          Instance
 	SceneServerStatus string
@@ -82,7 +82,7 @@ func (s *Service) Health(ctx context.Context, id string) (Health, error) {
 		return Health{}, err
 	}
 	h := Health{Instance: inst, SceneServerStatus: "starting_or_offline"}
-	code, body, err := s.Proxy(ctx, id, http.MethodGet, "/health", nil)
+	code, body, err := s.Proxy(ctx, id, http.MethodGet, podspec.SceneHealthPath, nil)
 	var payload struct {
 		Status string `json:"status"`
 	}

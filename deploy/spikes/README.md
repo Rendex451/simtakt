@@ -102,18 +102,18 @@ UID пользователя образа печатает `id` в логе `t00
 
 ## T002. Сессия Isaac Sim со стримом
 
-`scene_server.py` берётся из прототипа (в нём есть `/stream/status` и `/stream/reset`):
+`scene_server.py` берётся из `scripts/` (в нём есть `/stream/status`, `/stream/reset` и проверки сцены под `/aura/`):
 
 ```bash
 kubectl -n aura-spike create configmap aura-scene-server \
-  --from-file=scene_server.py=../../reference/prototype/03-session/scene_server.py
+  --from-file=scene_server.py=../../scripts/scene_server.py
 SESSION=a ./render.sh t002-session.yaml | kubectl apply -f -
 kubectl -n aura-spike get pod t002-session-a -o wide -w          # ждать READY 1/1, запомнить IP
 ```
 
 Проверки:
 
-1. Под `Ready` — значит, `scene_server` отвечает на `/health`.
+1. Под `Ready` — значит, `scene_server` отвечает 200 на `/aura/ready`, сцена загружена. Ответ встроенного `/health` Kit этого не подтверждает.
 2. `kubectl -n aura-spike exec t002-session-a -- nvidia-smi -L` — ровно карта `GPU_UUID`.
 3. С машины в NetBird: Isaac Sim WebRTC Streaming Client на IP пода — видна картинка, работает
    управление. Отключиться и подключиться снова — записать, проходит ли повторное подключение.

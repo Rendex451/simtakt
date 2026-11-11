@@ -74,13 +74,13 @@ spec:
         - {containerPort: 47998, protocol: UDP}
         - {containerPort: 8111, protocol: TCP}
       startupProbe:                      # зависший старт → kubelet перезапускает контейнер, IP пода сохраняется
-         httpGet: {path: /ready, port: 8111}
+         httpGet: {path: /aura/ready, port: 8111}
         initialDelaySeconds: 30
         periodSeconds: 10
         timeoutSeconds: 5
         failureThreshold: 90             # до 15 минут: первый старт с пустым кэшем шейдеров долгий
       readinessProbe:
-         httpGet: {path: /ready, port: 8111}
+         httpGet: {path: /aura/ready, port: 8111}
         periodSeconds: 10
         timeoutSeconds: 5
         failureThreshold: 3
@@ -102,7 +102,7 @@ spec:
 
 **Скрипт `fetch`:** `chown <ISAAC_SIM_UID>:<ISAAC_SIM_UID> /cache/kit`; для каждого префикса ассетов — `flock /cache/assets/.aura-sync.lock rclone sync s3:assets/<префикс> /cache/assets/<префикс>`. Блокировка общая для кэша ноды: родительские и дочерние префиксы изменяют пересекающиеся каталоги. Если задан снапшот — `rclone copy s3:snapshots/<sid> /snapshots/<sid>`, проверка непустого `config.json` и, при `has_scene=true`, непустого `scene.usd`; каталог передаётся пользователю Isaac Sim. Признак `has_scene` передаётся также флагом `--/aura/snapshotHasScene=true|false`. Любая ошибка — ненулевой код, под не стартует, статус инстанса `failed` с причиной. Префикс без объектов для rclone не ошибка, поэтому наличие файлов проверяется и менеджером до резервирования карты, и init-контейнером после скачивания.
 
-**Готовность сцены.** `/health` отвечает HTTP 200, пока работает API, и сообщает состояние сцены и восстановления снапшота. `/ready` отвечает 200 только при наличии сцены и успешном завершении восстановления; ожидание или ошибка дают 503 с причиной. Config-only снапшот не требует `scene.usd`. Результат `open_stage_async` проверяется как `(success, error)`; неудачная загрузка не считается успехом.
+**Готовность сцены.** `/aura/health` отвечает HTTP 200, пока работает API, и сообщает состояние сцены и восстановления снапшота. `/aura/ready` отвечает 200 только при наличии сцены и успешном завершении восстановления; ожидание или ошибка дают 503 с причиной. Префикс `/aura/` отделяет эти маршруты от служебных health-маршрутов Kit, которые могут отвечать строкой `"OK"` независимо от состояния сцены. Config-only снапшот не требует `scene.usd`. Результат `open_stage_async` проверяется как `(success, error)`; неудачная загрузка не считается успехом.
 
 **Права на кэш шейдеров.** Kubelet создаёт каталог `hostPath` с `DirectoryOrCreate` от `root` с правами `0755`, а `fsGroup` на `hostPath` не действует. Образ Isaac Sim работает от пользователя с uid `ISAAC_SIM_UID`, поэтому `fetch` (образ rclone работает от root) передаёт ему каталог кэша. Кэш ассетов пишет `fetch` от root, а Isaac Sim только читает его — передача прав не нужна. Образ Isaac Lab работает от root, у обучения `chown` нет.
 

@@ -7,7 +7,7 @@ scene_server.py исполняется внутри процесса Isaac Sim (
 
 Проверяется главное свойство скрипта: он регистрирует HTTP-эндпоинты на уровне
 модуля, и любая ошибка восстановления снапшота не должна этому мешать —
-иначе инстанс поднимается вообще без API, включая /health.
+иначе инстанс поднимается вообще без API, включая /aura/health.
 
 Запуск: pytest scripts/test_scene_server.py
 """
@@ -241,8 +241,8 @@ def test_registers_all_endpoints(clean_modules):
         ("POST", "/scene/reset"),
         ("POST", "/scene/export"),
         ("POST", "/script/exec"),
-        ("GET", "/health"),
-        ("GET", "/ready"),
+        ("GET", "/aura/health"),
+        ("GET", "/aura/ready"),
         ("GET", "/info"),
         ("GET", "/stream/status"),
         ("POST", "/stream/reset"),
@@ -274,7 +274,7 @@ def test_endpoints_survive_a_broken_snapshot_restore(clean_modules):
     module, harness = load_scene_server(snapshot_id="a1b2c3", settings_raise=True)
 
     assert len(harness.registered_routers) == 1, "эндпоинты должны быть зарегистрированы"
-    assert set(harness.registered_routers[0].routes) >= {("GET", "/health")}
+    assert set(harness.registered_routers[0].routes) >= {("GET", "/aura/health")}
     assert module.SNAPSHOT_ID is None
     assert module.SNAPSHOT_STATE == "failed"
     assert asyncio.run(module.ready()).status_code == 503
@@ -284,12 +284,27 @@ def test_health_reports_starting_without_stage(clean_modules):
     import asyncio
 
     _, harness = load_scene_server()
-    health = harness.registered_routers[0].routes[("GET", "/health")]
+    health = harness.registered_routers[0].routes[("GET", "/aura/health")]
 
     payload = asyncio.run(health())
     assert payload["status"] == "starting"
     assert payload["stage"] is None
     assert payload["snapshot_id"] is None
+
+
+def test_health_routes_do_not_shadow_kit_endpoints(clean_modules):
+    import asyncio
+
+    _, harness = load_scene_server()
+    routes = harness.registered_routers[0].routes
+    assert ("GET", "/health") not in routes
+    assert ("GET", "/ready") not in routes
+    payload = asyncio.run(routes[("GET", "/aura/health")]())
+    assert isinstance(payload, dict)
+    assert payload["status"] == "starting"
+    response = asyncio.run(routes[("GET", "/aura/ready")]())
+    assert response.status_code == 503
+    assert response.content["status"] == "starting"
 
 
 @pytest.mark.parametrize("operation", ["load", "reset"])

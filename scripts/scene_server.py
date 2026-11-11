@@ -10,8 +10,8 @@ scene_server.py — запускается через: isaac-sim --exec /workspa
   POST /scene/reset       — перезагрузить текущую сцену
   POST /scene/export      — экспортировать текущую сцену в файл (для снапшотов)
   POST /script/exec       — выполнить Python-скрипт в контексте Isaac Sim
-  GET  /health            — доступность API и состояние сцены
-  GET  /ready             — готовность сцены (200 или 503)
+  GET  /aura/health       — доступность API и состояние сцены
+  GET  /aura/ready        — готовность сцены (200 или 503)
   GET  /info              — метаданные инстанса
   GET  /stream/status     — расширения стриминга и их настройки
   POST /stream/reset      — перезапустить расширение WebRTC-стриминга
@@ -188,7 +188,7 @@ async def exec_script(req: ScriptRequest):
         return {"status": "error", "detail": str(e)}
 
 
-@router.get("/health")
+@router.get("/aura/health")
 async def health():
     """Healthcheck для менеджера и мониторинга."""
     ctx = omni.usd.get_context()
@@ -205,10 +205,10 @@ async def health():
     }
 
 
-@router.get("/ready")
+@router.get("/aura/ready")
 async def ready():
-    # HTTP-probe kubelet не читает JSON. /health остаётся доступен для
-    # диагностики, а код /ready учитывает завершение восстановления сцены.
+    # HTTP-probe kubelet не читает JSON. Префикс /aura/ отделяет маршруты
+    # сцены от встроенных health-обработчиков Kit, отвечающих строкой "OK".
     payload = await health()
     return JSONResponse(content=payload, status_code=200 if payload["status"] == "ok" else 503)
 
@@ -308,7 +308,7 @@ print(f"[scene_server] Starting, script sha256={_fingerprint()}")
 print("[scene_server] Registering omni.services endpoints...")
 
 # Роутер регистрируем ДО восстановления снапшота: иначе любая ошибка загрузки
-# сцены оставляет инстанс вообще без HTTP-эндпоинтов (включая /health).
+# сцены оставляет инстанс вообще без HTTP-эндпоинтов (включая /aura/health).
 svc.register_router(router)
 
 try:
@@ -318,6 +318,6 @@ except Exception as e:  # noqa: BLE001
     print(f"[scene_server] Snapshot restore failed: {e}")
 
 print(
-    "[scene_server] Ready: /scene/load | /scene/reset | /scene/export | /script/exec | /health | /info"
-    " | /ready | /stream/status | /stream/reset"
+    "[scene_server] Ready: /scene/load | /scene/reset | /scene/export | /script/exec | /aura/health | /info"
+    " | /aura/ready | /stream/status | /stream/reset"
 )

@@ -103,7 +103,7 @@
 
 ### `GET /instances/{id}/logs?tail=N`, `GET /instances/{id}/health` — как в v1
 
-Логи — `text/plain` из `pods/log` контейнера `isaac-sim`, `tail` по умолчанию 200. `health`: `id`, `status`, `scene_server_status` (`ok` только при `status=ok` в JSON scene_server, иначе `starting_or_offline`), `node_id`, `stream_address`.
+Логи — `text/plain` из `pods/log` контейнера `isaac-sim`, `tail` по умолчанию 200. `health`: `id`, `status`, `scene_server_status` (`ok` только при `status=ok` в JSON `scene_server /aura/health`, иначе `starting_or_offline`), `node_id`, `stream_address`. Публичный URL менеджера `/instances/{id}/health` не зависит от служебных маршрутов Kit.
 
 ### `POST /instances/{id}/scene/load`, `/scene/reset`, `/script/exec` — прокси как в v1
 

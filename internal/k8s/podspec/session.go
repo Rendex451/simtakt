@@ -19,6 +19,8 @@ import (
 // Порты и пути сессии Isaac Sim (FR-006, contracts/workloads.md).
 const (
 	SceneServerPort = 8111
+	SceneHealthPath = "/aura/health"
+	SceneReadyPath  = "/aura/ready"
 	LivestreamPort  = 49100
 	MediaPort       = 47998
 
@@ -222,7 +224,7 @@ func SessionPod(s Session) (*corev1.Pod, error) {
 		args = append(args, "--/aura/snapshotHasScene="+strconv.FormatBool(s.SnapshotHasScene))
 	}
 
-	healthProbe := corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: "/ready", Port: intstr.FromInt32(SceneServerPort)}}
+	healthProbe := corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: SceneReadyPath, Port: intstr.FromInt32(SceneServerPort)}}
 	s3 := []corev1.EnvFromSource{{SecretRef: &corev1.SecretEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: S3Secret}}}}
 
 	return &corev1.Pod{

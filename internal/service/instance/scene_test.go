@@ -110,7 +110,7 @@ func TestHealth_ok(t *testing.T) {
 }
 
 func TestHealthChecksJSONStatus(t *testing.T) {
-	for _, body := range []string{`{"status":"starting"}`, `{"status":"error","reason":"restore failed"}`, `{}`, `not JSON`} {
+	for _, body := range []string{`{"status":"starting"}`, `{"status":"error","reason":"restore failed"}`, `{}`, `not JSON`, `"OK"`} {
 		t.Run(body, func(t *testing.T) {
 			scene := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(body)) }))
 			defer scene.Close()
@@ -119,6 +119,45 @@ func TestHealthChecksJSONStatus(t *testing.T) {
 			inst := runningInstance(t, f, "10.142.1.21")
 			if h, err := f.svc.Health(context.Background(), inst.ID); err != nil || h.SceneServerStatus != "starting_or_offline" {
 				t.Errorf("health = %+v, %v", h, err)
+			}
+		})
+	}
+}
+
+func TestHealthUsesSceneRouteNotKitHealth(t *testing.T) {
+	for _, state := range []string{"ok", "starting", "error"} {
+		t.Run(state, func(t *testing.T) {
+			var path string
+			scene := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				path = r.URL.Path
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/health", "/ready":
+					// Ответ встроенных маршрутов Kit не описывает сцену.
+					_, _ = w.Write([]byte(`"OK"`))
+				case "/aura/health":
+					_, _ = w.Write([]byte(`{"status":"` + state + `"}`))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer scene.Close()
+			f := newFixture(t, 4)
+			f.svc.sceneURL = func(string) string { return scene.URL }
+			inst := runningInstance(t, f, "10.142.1.21")
+			h, err := f.svc.Health(context.Background(), inst.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if path != "/aura/health" {
+				t.Errorf("health used %q, want scene-specific route", path)
+			}
+			want := "starting_or_offline"
+			if state == "ok" {
+				want = "ok"
+			}
+			if h.SceneServerStatus != want {
+				t.Errorf("status = %q, want %q", h.SceneServerStatus, want)
 			}
 		})
 	}
