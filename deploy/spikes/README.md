@@ -206,6 +206,12 @@ kubectl -n aura-spike logs t004-inspect
    Без аргументов копируются префиксы Cartpole: `Isaac/IsaacLab/Robots/Classic/Cartpole/` (61 КБ) и
    `Isaac/Environments/Grid/` (3,5 МБ). Ожидание: для каждого префикса два одинаковых `Total size` —
    в облаке NVIDIA и в S3 AURA.
+
+   Для загрузки через прокси `HTTP_PROXY`/`HTTPS_PROXY` и `NO_PROXY` передаются
+   в контейнер rclone, также поддерживается нижний регистр. Например,
+   `HTTPS_PROXY=socks5://127.0.0.1:1080`; локальный прокси доступен благодаря
+   `--network host` на Linux. NetBird-адрес S3 исключается из прокси через
+   `NO_PROXY=localhost,127.0.0.1,100.64.0.0/10,10.0.0.0/8`.
 2. **Сессия.** В UI создать инстанс с ассетами `nvidia/isaac/5.1/Isaac/IsaacLab/Robots/Classic/Cartpole/`,
    дождаться `ready` и загрузить сцену:
    ```bash

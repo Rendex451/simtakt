@@ -10,6 +10,8 @@ scene_server.py — запускается через: isaac-sim --exec /workspa
   POST /scene/reset       — перезагрузить текущую сцену
   POST /scene/export      — экспортировать текущую сцену в файл (для снапшотов)
   POST /script/exec       — выполнить Python-скрипт в контексте Isaac Sim
+  POST /script/upload     — выполнить загруженный Python-файл
+  GET  /script/runs/{id}  — состояние запуска и ошибок asyncio-задач
   GET  /aura/health       — доступность API и состояние сцены
   GET  /aura/ready        — готовность сцены (200 или 503)
   GET  /info              — метаданные инстанса
@@ -19,10 +21,16 @@ scene_server.py — запускается через: isaac-sim --exec /workspa
 """
 
 import asyncio
+import contextlib
 import hashlib
 import os
 import platform
+import secrets
+import sys
+import tempfile
 import time
+import traceback
+from types import SimpleNamespace
 
 import carb.settings
 import omni
@@ -129,6 +137,11 @@ class ScriptRequest(BaseModel):
     script_path: str
 
 
+class UploadedScriptRequest(BaseModel):
+    source: str
+    filename: str = "script.py"
+
+
 # ─── Эндпоинты (привязаны к созданному router) ────────────────────────────────
 
 
@@ -175,17 +188,132 @@ async def export_scene(req: ExportRequest):
 
 @router.post("/script/exec")
 async def exec_script(req: ScriptRequest):
-    """
-    Выполнить Python-скрипт в контексте Isaac Sim.
-    Используется CI/CD для деплоя без перезапуска.
-    """
+    return await _execute_script(SimpleNamespace(source=None, script_path=req.script_path, filename="script.py"))
+
+
+@router.post("/script/upload")
+async def upload_script(req: UploadedScriptRequest):
+    return await _execute_script(SimpleNamespace(source=req.source, script_path=None, filename=req.filename))
+
+
+async def _execute_script(req):
+    """Выполнить файл или загруженный код в текущем процессе Isaac Sim."""
+    for key, previous in list(_SCRIPT_RUNS.items()):
+        if len(_SCRIPT_RUNS) < 32:
+            break
+        if not previous["_tasks"]:
+            del _SCRIPT_RUNS[key]
+    if len(_SCRIPT_RUNS) >= 32:
+        return JSONResponse({"error": "too many active script runs"}, status_code=409)
+    source, path = req.source, req.script_path
+    if (source is None) == (path is None):
+        return JSONResponse({"error": "provide source or script_path"}, status_code=400)
     try:
-        with open(req.script_path, "r") as f:
-            code = f.read()
-        exec(compile(code, req.script_path, "exec"), {"omni": omni})
-        return {"status": "ok", "script": req.script_path}
-    except Exception as e:  # noqa: BLE001
-        return {"status": "error", "detail": str(e)}
+        if source is not None:
+            name = req.filename
+            if (not name.lower().endswith(".py") or len(name.encode("utf-8")) > 255
+                    or any(ord(c) < 32 or ord(c) == 127 for c in name)
+                    or "/" in name or "\\" in name or not source):
+                return JSONResponse({"error": "invalid Python file"}, status_code=400)
+            if len(source.encode("utf-8")) > 1048576:
+                return JSONResponse({"error": "script exceeds 1 MiB"}, status_code=413)
+            directory = tempfile.mkdtemp(prefix="aura-script-")
+            path = os.path.join(directory, name)
+            with open(path, "w", encoding="utf-8") as file:
+                file.write(source)
+        else:
+            with open(path, "r", encoding="utf-8-sig") as file:
+                source = file.read()
+    except Exception as error:  # noqa: BLE001
+        return {"status": "error" if req.source is None else "failed", "detail": str(error), "stdout": "", "stderr": ""}
+    run_id = secrets.token_hex(8)
+    run = {"run_id": run_id, "status": "running", "script": path,
+           "stdout": "", "stderr": "", "detail": "", "_tasks": set()}
+    _SCRIPT_RUNS[run_id] = run
+    stdout, stderr = _ScriptOutput(sys.stdout), _ScriptOutput(sys.stderr)
+    before = asyncio.all_tasks()
+    previous_argv = sys.argv
+    try:
+        sys.argv = [path]
+        namespace = {"__name__": "__main__", "__file__": path, "__package__": None, "omni": omni}
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            exec(compile(source.lstrip("\ufeff"), path, "exec"), namespace, namespace)
+    except (Exception, SystemExit) as error:
+        run["status"] = "failed"
+        run["detail"] = "".join(traceback.format_exception(type(error), error, error.__traceback__))[-8192:]
+    finally:
+        sys.argv = previous_argv
+        run["stdout"], run["stderr"] = stdout.value(), stderr.value()
+        run["_tasks"] = asyncio.all_tasks() - before
+        for task in run["_tasks"]:
+            task.add_done_callback(lambda finished, record=run: _script_task_done(record, finished))
+    if not run["_tasks"] and run["status"] != "failed":
+        run["status"] = "completed"
+    result = _script_result(run)
+    if req.source is None:
+        result["run_status"] = result["status"]
+        result["status"] = "error" if result["status"] == "failed" else "ok"
+    return result
+
+
+_SCRIPT_RUNS = {}
+
+
+class _ScriptOutput:
+    """Ограниченный вывод прямого exec; фоновые задачи пишут в лог Sim."""
+    encoding = "utf-8"
+    errors = "replace"
+
+    def __init__(self, target):
+        self.target = target
+        self.data = bytearray()
+        self.truncated = False
+
+    def write(self, text):
+        self.target.write(text)
+        encoded = text.encode("utf-8", errors="replace")
+        remaining = 65536 - len(self.data)
+        self.data.extend(encoded[:remaining])
+        self.truncated |= len(encoded) > remaining
+        return len(text)
+
+    def flush(self):
+        self.target.flush()
+
+    def isatty(self):
+        return False
+
+    def writable(self):
+        return True
+
+    def fileno(self):
+        raise OSError("captured script output has no file descriptor")
+
+    def value(self):
+        return self.data.decode("utf-8", errors="replace") + ("\n[output truncated]" if self.truncated else "")
+
+
+def _script_result(run):
+    return {key: value for key, value in run.items() if not key.startswith("_")}
+
+
+def _script_task_done(run, task):
+    run["_tasks"].discard(task)
+    error = None if task.cancelled() else task.exception()
+    if task.cancelled() or error is not None:
+        run["status"] = "failed"
+        run["detail"] = "task cancelled" if task.cancelled() else "".join(
+            traceback.format_exception(type(error), error, error.__traceback__))[-8192:]
+    if not run["_tasks"] and run["status"] != "failed":
+        run["status"] = "completed"
+
+
+@router.get("/script/runs/{run_id}")
+async def script_run_status(run_id: str):
+    run = _SCRIPT_RUNS.get(run_id)
+    if run is None:
+        return JSONResponse({"error": "script run not found"}, status_code=404)
+    return _script_result(run)
 
 
 @router.get("/aura/health")

@@ -229,7 +229,7 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
         <div class="form-field"><label>Environment</label><select id="f-env"></select></div>
         <div class="form-field"><label>Node (machine)</label><select id="f-node" onchange="onNodeChange('f')"></select></div>
         <div class="form-field"><label>GPU</label><select id="f-gpu"></select></div>
-        <div class="form-field"><label>Assets (prefixes, comma-separated)</label><input type="text" id="f-assets" placeholder="e.g. g1_29dof/, warehouse/"/></div>
+        <div class="form-field"><label>Asset prefixes (one per line or comma-separated)</label><textarea id="f-assets" placeholder="g1_29dof/&#10;warehouse/"></textarea></div>
         <div class="form-field"><label>Restart</label><select id="f-restart"><option value="on-failure">on failure</option><option value="always">always</option></select></div>
       </div>
       <div class="form-end">
@@ -266,8 +266,8 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
         <div class="form-field"><label>GPU</label><select id="j-gpu"></select></div>
         <div class="form-field"><label>Resume from job (optional)</label><select id="j-resume"></select></div>
         <div class="form-field"><label>Environment</label><select id="j-run-env"><option value="dev">dev</option><option value="prod">prod (admin)</option></select></div>
-        <div class="form-field"><label>Asset prefixes (one per line)</label><textarea id="j-assets" placeholder="nvidia/isaac/5.1/Isaac/Environments/Grid/"></textarea></div>
-        <div class="form-field"><label>Dataset prefixes (one per line)</label><textarea id="j-datasets"></textarea></div>
+        <div class="form-field"><label>Asset prefixes (one per line or comma-separated)</label><textarea id="j-assets" placeholder="nvidia/isaac/5.1/Isaac/Environments/Grid/"></textarea></div>
+        <div class="form-field"><label>Dataset prefixes (one per line or comma-separated)</label><textarea id="j-datasets"></textarea></div>
         <div class="form-field"><label>Stop grace, seconds (train and upload)</label><input type="number" min="1" max="900" id="j-grace" placeholder="120"/></div>
         <div class="form-field" id="j-image-field"><label>Image (admin, optional)</label><input type="text" id="j-image" placeholder="default job image"/></div>
       </div>
@@ -410,6 +410,21 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
 <div class="modal-bg" id="files-modal"><div class="modal wide"><div class="modal-title">Job files</div><div id="files-box"></div><div class="modal-actions"><button class="btn btn-sm" onclick="closeModal('files-modal')">Close</button></div></div></div>
 
 <div id="toasts"></div>
+
+<div class="modal-bg" id="script-modal">
+  <div class="modal wide">
+    <div class="modal-title">Run Python file — <span id="script-instance"></span></div>
+    <div class="modal-note">The file runs in the current Isaac Sim session and can change its scene. Maximum 1 MiB, UTF-8. Use a test instance for playback.</div>
+    <div class="modal-field"><label>Python file</label><input type="file" id="script-file" accept=".py"/></div>
+    <div id="script-status" role="status"></div>
+    <pre class="logbox" id="script-output" style="white-space:pre-wrap">Select a Python file.</pre>
+    <div class="modal-actions">
+      <button class="btn btn-sm" onclick="scriptLogs()">Instance logs</button>
+      <button class="btn btn-sm" onclick="closeModal('script-modal')">Close</button>
+      <button class="btn btn-primary btn-sm" id="script-run-btn" onclick="runPythonFile()">Upload and run</button>
+    </div>
+  </div>
+</div>
 
 <script>
 "use strict";
@@ -740,6 +755,7 @@ function instanceCard(i){
   h+='</div></div>';
   h+='<div class="actions">';
   h+='<button class="btn btn-sm" onclick="openLogs('+k+')"'+(hasPod?'':' disabled')+'>'+ic('logs',14)+'Logs</button>';
+  h+='<button class="btn btn-sm" onclick="openPythonFile(\''+i.id+'\')"'+(canMutate&&i.status==='ready'?'':' disabled title="ready instance, owner or admin required"')+'>Python</button>';
   h+='<button class="btn btn-sm" onclick="resetStream('+k+')"'+(i.status==='ready'?'':' disabled')+' title="Free a stuck stream session (No offer is received from remote)">'+ic('broadcast',14)+'Reset stream</button>';
   if(FEATURES.snapshots)h+='<button class="btn btn-sm" onclick="openSnap(\''+i.id+'\')"'+(i.status==='ready'?'':' disabled')+'>'+ic('camera',14)+'Snapshot</button>';
   h+='<button class="btn btn-sm" onclick="restartInst('+k+')"'+(canMutate&&hasPod?'':' disabled title="owner or admin only"')+'>'+ic('refresh',14)+'Restart</button>';
@@ -758,15 +774,61 @@ async function resetStream(k){
   }catch(e){toast(e.message,true);}
 }
 
+var scriptTarget=null,scriptGeneration=0,scriptTimer=null;
+function openPythonFile(id){
+  var i=state.instances.find(function(x){return x.id===id;});if(!i)return;
+  scriptGeneration++;if(scriptTimer)clearTimeout(scriptTimer);
+  scriptTarget=id;document.getElementById('script-instance').textContent=i.name+' · '+id;
+  document.getElementById('script-file').value='';document.getElementById('script-output').textContent='Select a Python file.';
+  document.getElementById('script-status').textContent='';document.getElementById('script-run-btn').disabled=false;
+  openModal('script-modal');
+}
+function displayScriptRun(run){
+  var labels={running:'Script startup is running…',completed:'Script completed. Scene callbacks may continue running.',failed:'Script failed.'};
+  document.getElementById('script-status').textContent=labels[run.status]||run.status;
+  var parts=[];if(run.stdout)parts.push('stdout:\n'+run.stdout);if(run.stderr)parts.push('stderr:\n'+run.stderr);if(run.detail)parts.push(run.detail);
+  document.getElementById('script-output').textContent=parts.join('\n\n')||'(no captured output; background output is in Instance logs)';
+}
+async function pollScriptRun(id,runID,generation){
+  if(generation!==scriptGeneration||!document.getElementById('script-modal').classList.contains('open'))return;
+  try{
+    var res=await api('/instances/'+id+'/script/runs/'+runID);
+    if(generation!==scriptGeneration)return;
+    if(!res.ok)throw new Error(await errText(res));
+    var run=await res.json();displayScriptRun(run);
+    if(run.status==='running')scriptTimer=setTimeout(function(){pollScriptRun(id,runID,generation);},1000);
+    else document.getElementById('script-run-btn').disabled=false;
+  }catch(e){if(generation===scriptGeneration){document.getElementById('script-status').textContent='Cannot read run status: '+e.message;document.getElementById('script-run-btn').disabled=false;}}
+}
+async function runPythonFile(){
+  var file=document.getElementById('script-file').files[0];if(!file){toast('Select a .py file',true);return;}
+  if(!file.name.toLowerCase().endsWith('.py')||file.size===0){toast('Select a nonempty .py file',true);return;}
+  if(file.size>1048576){toast('Python file exceeds 1 MiB',true);return;}
+  var id=scriptTarget,generation=++scriptGeneration;if(scriptTimer)clearTimeout(scriptTimer);
+  var btn=document.getElementById('script-run-btn');btn.disabled=true;document.getElementById('script-status').textContent='Uploading and running…';document.getElementById('script-output').textContent='';
+  var form=new FormData();form.append('script',file);
+  try{
+    var res=await api('/instances/'+id+'/script/upload',{method:'POST',body:form});
+    if(generation!==scriptGeneration)return;
+    if(res.status===422)throw new Error('Update aura-scene-server and restart this Isaac Sim instance.');
+    if(!res.ok)throw new Error(await errText(res));
+    var run=await res.json();displayScriptRun(run);
+    if(run.status==='running'&&run.run_id){scriptTimer=setTimeout(function(){pollScriptRun(id,run.run_id,generation);},1000);return;}
+    btn.disabled=false;
+  }catch(e){if(generation===scriptGeneration){document.getElementById('script-status').textContent='Run request failed: '+e.message;btn.disabled=false;}}
+}
+function scriptLogs(){var index=state.instances.findIndex(function(i){return i.id===scriptTarget;});if(index>=0){closeModal('script-modal');openLogs(index);}}
+
 /* ---------- create ---------- */
 function toggleCreate(){var f=document.getElementById('create-form');f.style.display=f.style.display==='none'?'block':'none';if(f.style.display==='block'){fillEnvSelect('f-env');fillNodeSelect('f-node');}}
+function parsePrefixes(text){return Array.from(new Set(text.split(/[,\s]+/).filter(Boolean).map(function(p){return p.endsWith('/')?p:p+'/';})));}
 async function createInstance(){
   var name=document.getElementById('f-name').value.trim();
   var env=document.getElementById('f-env').value;
   var node=document.getElementById('f-node').value;
   var gpu=document.getElementById('f-gpu').value;
   var restart=document.getElementById('f-restart').value;
-  var assets=document.getElementById('f-assets').value.split(',').map(function(a){a=a.trim();return a&&a.slice(-1)!=='/'?a+'/':a;}).filter(Boolean);
+  var assets=parsePrefixes(document.getElementById('f-assets').value);
   if(!name){toast('Name is required',true);return;}
   var btn=document.getElementById('create-btn');btn.disabled=true;
   document.getElementById('create-status').innerHTML='<span class="spin"></span> deploying…';
@@ -907,7 +969,7 @@ function splitArgs(s){
 function parseEnv(text){var env={};text.split('\n').forEach(function(line){line=line.trim();if(!line||line[0]==='#')return;var i=line.indexOf('=');if(i<1)throw new Error('Expected KEY=VALUE');env[line.slice(0,i).trim()]=line.slice(i+1);});return env;}
 async function createJob(){
   var v=function(id){return document.getElementById(id).value.trim();};
-  var body={name:v('j-name'),env:v('j-run-env'),code_sha256:v('j-code'),assets:v('j-assets').split(/\s+/).filter(Boolean),datasets:v('j-datasets').split(/\s+/).filter(Boolean)};
+  var body={name:v('j-name'),env:v('j-run-env'),code_sha256:v('j-code'),assets:parsePrefixes(v('j-assets')),datasets:parsePrefixes(v('j-datasets'))};
   try{body.command=splitArgs(v('j-cmd'));body.env_vars=parseEnv(document.getElementById('j-env').value);}catch(e){toast(e.message,true);return;}
   var file=document.getElementById('j-archive').files[0];
   if(!body.name||!body.command.length||(!file&&!body.code_sha256)){toast('Name, command and code archive or SHA-256 are required',true);return;}

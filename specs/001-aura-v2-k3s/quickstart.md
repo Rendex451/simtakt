@@ -75,16 +75,49 @@ Python-модуль при обновлении ConfigMap. Перезапуск 
 
 ### Обучение: приёмка через API
 
+Для загрузки `.py` с ноутбука в работающий Sim используется кнопка Python в
+карточке готового инстанса. После обновления образа менеджера и ConfigMap
+`aura-scene-server` процесс Sim перезапускается через Restart инстанса либо
+создаётся новый тестовый инстанс. Обновление ConfigMap само по себе не перечитывает
+загруженный Python-модуль. Выбрать файл UTF-8 до 1 МиБ и нажать Upload and run:
+обычный скрипт завершает запуск, asyncio-задачи отражаются как running и затем
+completed/failed. `print` непосредственного запуска и traceback видны в диалоге;
+вывод последующих обработчиков сцены — в Instance logs. Обычный скрипт
+`if __name__ == "__main__": print(__file__)` проверяет запуск файла без Script Editor.
+
 На служебной ноде, из каталога с текущим исходным кодом `aura-mngr/`:
 
 ```bash
-docker build -t aura-manager:dev .
-docker save aura-manager:dev | sudo k3s ctr images import -
+grep -F 'var FEATURES={snapshots:true,restore:true,jobs:true};' web/index.html
+phase5_image="docker.io/library/aura-manager:phase5-$(date -u +%Y%m%d%H%M%S)"
+docker build -t "$phase5_image" .
+docker save "$phase5_image" | sudo k3s ctr images import -
 sudo k3s kubectl apply -f deploy/k8s/rbac.yaml
 sudo k3s kubectl apply -k scripts
-sudo k3s kubectl -n aura rollout restart deployment/aura-manager
+sudo k3s kubectl -n aura set image deployment/aura-manager manager="$phase5_image"
 sudo k3s kubectl -n aura rollout status deployment/aura-manager --timeout=180s
 sudo k3s kubectl -n aura logs deployment/aura-manager --tail=100
+```
+
+Каждая сборка получает отдельный тег, который указывается в Deployment. Образ
+импортируется в containerd именно служебной ноды, где запускается менеджер.
+UI встроен в бинарник менеджера; обновление ConfigMap меняет скрипты подов, но
+не HTML интерфейса. `deploy/k8s/manager.yaml` использует `aura-manager:dev` для
+начального развёртывания; повторное применение этого файла устанавливает этот тег.
+Версию страницы проверяют по адресу UI, независимо от поля API URL на странице входа:
+
+```bash
+curl -fsS "$API/ui/" | grep -E 'var FEATURES|Code archive'
+```
+
+Ожидание: `jobs:true` и строка формы `Code archive`. Если страница отличается,
+для диагностики нужны образ Deployment и фактический imageID пода:
+
+```bash
+sudo k3s kubectl -n aura get deployment aura-manager \
+  -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
+sudo k3s kubectl -n aura get pods -l app=aura-manager \
+  -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.containerStatuses[0].imageID}{"\n"}{end}'
 ```
 
 На GPU-нодах импортированы Isaac Lab 2.3.2 и rclone 1.75.2. Манифесты

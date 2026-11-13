@@ -3,6 +3,7 @@ package instance
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -202,7 +203,8 @@ func TestCreate(t *testing.T) {
 	if u := used(t, f.alloc); u["GPU-b"] != 1 || u["GPU-a"] != 0 {
 		t.Errorf("used = %v, want one slot on GPU-b", u)
 	}
-	if types := f.events.types(inst.ID); strings.Join(types, ",") != "reserved,created" {
+	// Фоновые записи событий могут фиксироваться в любом порядке.
+	if types := f.events.types(inst.ID); len(types) != 2 || !slices.Contains(types, "reserved") || !slices.Contains(types, "created") {
 		t.Errorf("events = %v", types)
 	}
 }
@@ -381,7 +383,7 @@ func TestCreate_podCreationFails(t *testing.T) {
 	if len(list) != 1 || list[0].Status != StatusFailed {
 		t.Errorf("List = %+v", list)
 	}
-	if types := f.events.types(inst.ID); strings.Join(types, ",") != "reserved,failed" {
+	if types := f.events.types(inst.ID); len(types) != 2 || !slices.Contains(types, "reserved") || !slices.Contains(types, "failed") {
 		t.Errorf("events = %v", types)
 	}
 }

@@ -50,6 +50,19 @@ func (f *fakeInstances) List(context.Context) ([]instance.Instance, error) {
 func (f *fakeInstances) Get(context.Context, string) (instance.Instance, error) {
 	return f.inst, f.getErr
 }
+
+func (f *fakeInstances) RunScript(_ context.Context, _ string, name string, source []byte, a instance.Actor) (int, []byte, error) {
+	f.actor = a
+	f.proxyPath = name
+	f.proxyBody = string(source)
+	return http.StatusOK, []byte(`{"run_id":"0123456789abcdef","status":"completed","stdout":"hello"}`), f.mutateErr
+}
+
+func (f *fakeInstances) ScriptStatus(_ context.Context, _ string, runID string, a instance.Actor) (int, []byte, error) {
+	f.actor = a
+	f.proxyPath = runID
+	return http.StatusOK, []byte(`{"run_id":"0123456789abcdef","status":"completed"}`), f.mutateErr
+}
 func (f *fakeInstances) Delete(_ context.Context, _ string, a instance.Actor) error {
 	f.actor = a
 	return f.mutateErr

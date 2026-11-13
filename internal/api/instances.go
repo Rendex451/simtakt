@@ -32,6 +32,8 @@ type Instances interface {
 	Proxy(ctx context.Context, id, method, path string, body []byte) (int, []byte, error)
 	Logs(ctx context.Context, id string, tail int64) (io.ReadCloser, error)
 	Health(ctx context.Context, id string) (instance.Health, error)
+	RunScript(context.Context, string, string, []byte, instance.Actor) (int, []byte, error)
+	ScriptStatus(context.Context, string, string, instance.Actor) (int, []byte, error)
 }
 
 const (

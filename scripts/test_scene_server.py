@@ -241,6 +241,8 @@ def test_registers_all_endpoints(clean_modules):
         ("POST", "/scene/reset"),
         ("POST", "/scene/export"),
         ("POST", "/script/exec"),
+        ("POST", "/script/upload"),
+        ("GET", "/script/runs/{run_id}"),
         ("GET", "/aura/health"),
         ("GET", "/aura/ready"),
         ("GET", "/info"),

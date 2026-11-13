@@ -11,6 +11,9 @@
 # аргументов копируются префиксы задачи Cartpole из Isaac Lab. Повторный запуск
 # докачивает только изменившиеся файлы. rclone берётся из образа RCLONE_IMAGE
 # через docker.
+# HTTP_PROXY/HTTPS_PROXY и NO_PROXY (также в нижнем регистре) передаются в
+# контейнер. При --network host локальный SOCKS-прокси доступен по 127.0.0.1;
+# адрес S3 AURA включается в NO_PROXY для прямого доступа через NetBird.
 set -eu
 : "${S3_ENDPOINT:?задайте S3_ENDPOINT — адрес S3 AURA, например http://100.120.128.103:30333}"
 : "${S3_ACCESS_KEY:?задайте S3_ACCESS_KEY}"
@@ -25,6 +28,8 @@ fi
 
 rclone() {
   docker run --rm --network host \
+    -e HTTP_PROXY -e HTTPS_PROXY -e NO_PROXY \
+    -e http_proxy -e https_proxy -e no_proxy \
     -e RCLONE_CONFIG_NVIDIA_TYPE=s3 \
     -e RCLONE_CONFIG_NVIDIA_PROVIDER=AWS \
     -e RCLONE_CONFIG_NVIDIA_REGION=us-west-2 \

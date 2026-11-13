@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 
 	"aura-mngr/internal/k8s/podspec"
 
@@ -24,6 +26,62 @@ var (
 
 // maxProxyBody ограничивает ответ scene_server, который менеджер держит в памяти.
 const maxProxyBody = 16 << 20
+
+const MaxScriptSize = 1 << 20
+
+func ValidateScript(name string, source []byte) error {
+	if len(source) == 0 || !utf8.Valid(source) || len(name) > 255 || !utf8.ValidString(name) || !strings.HasSuffix(strings.ToLower(name), ".py") || strings.ContainsAny(name, "/\\") {
+		return fmt.Errorf("%w: expected a nonempty UTF-8 .py file", ErrInvalid)
+	}
+	for _, r := range name {
+		if r < 32 || r == 127 {
+			return fmt.Errorf("%w: invalid script filename", ErrInvalid)
+		}
+	}
+	if len(source) > MaxScriptSize {
+		return fmt.Errorf("%w: script exceeds 1 MiB", ErrInvalid)
+	}
+	return nil
+}
+
+func (s *Service) scriptInstance(ctx context.Context, id string, a Actor) (Instance, error) {
+	i, err := s.Get(ctx, id)
+	if err != nil {
+		return i, err
+	}
+	if !mayChange(i, a) {
+		return i, ErrForbidden
+	}
+	return i, nil
+}
+
+func (s *Service) RunScript(ctx context.Context, id, name string, source []byte, a Actor) (int, []byte, error) {
+	if err := ValidateScript(name, source); err != nil {
+		return 0, nil, err
+	}
+	i, err := s.scriptInstance(ctx, id, a)
+	if err != nil {
+		return 0, nil, err
+	}
+	if i.Status != StatusReady {
+		return 0, nil, fmt.Errorf("%w: instance must be ready", ErrBusy)
+	}
+	body, err := json.Marshal(map[string]string{"filename": name, "source": strings.TrimPrefix(string(source), "\ufeff")})
+	if err != nil {
+		return 0, nil, err
+	}
+	return s.Proxy(ctx, id, http.MethodPost, "/script/upload", body)
+}
+
+func (s *Service) ScriptStatus(ctx context.Context, id, runID string, a Actor) (int, []byte, error) {
+	if len(runID) != 16 || strings.Trim(runID, "0123456789abcdef") != "" {
+		return 0, nil, fmt.Errorf("%w: invalid run id", ErrInvalid)
+	}
+	if _, err := s.scriptInstance(ctx, id, a); err != nil {
+		return 0, nil, err
+	}
+	return s.Proxy(ctx, id, http.MethodGet, "/script/runs/"+runID, nil)
+}
 
 func sceneServerURL(podIP string) string {
 	return "http://" + podIP + ":" + strconv.Itoa(podspec.SceneServerPort)

@@ -92,6 +92,8 @@ func (s *Server) Router() http.Handler {
 				r.Use(authapi.RequireEnv(auth.EnvDev))
 				r.Delete("/", s.deleteInstance)
 				r.Post("/restart", s.restartInstance)
+				r.Post("/script/upload", s.uploadInstanceScript)
+				r.Get("/script/runs/{run_id}", s.instanceScriptStatus)
 			})
 			r.Post("/scene/load", s.proxy("/scene/load"))
 			r.Post("/scene/reset", s.proxy("/scene/reset"))
