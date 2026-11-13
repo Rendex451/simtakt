@@ -8,7 +8,7 @@
 | --- | --- |
 | Язык | Go 1.26 (как в v1), Python для `scene_server.py` (внутри Kit) |
 | HTTP | chi (из v1) |
-| Kubernetes | client-go: typed clientset, informers для подов и нод, `pods/exec`, `pods/log` |
+| Kubernetes | client-go: typed clientset, informers для подов, Job и нод, `pods/exec`, `pods/log` |
 | S3 | `aws-sdk-go-v2` (только S3 API, без привязки к SeaweedFS) |
 | БД | PostgreSQL, pgx (из v1); общий `pgxpool` создаётся в `main` |
 | Синхронизация данных в подах | образ `rclone/rclone` |
@@ -91,7 +91,16 @@ Informers подов (метка `app.kubernetes.io/managed-by=aura`) и нод 
 
 ### Обучение
 
-`POST /jobs` (multipart) → sha256 архива → `code/<sha>` в S3, если нет → резерв карты → `podspec.TrainingJob(...)` → создание Job. Статус — из Job и его пода; код выхода 75 → `checkpointed`.
+`POST /jobs` (multipart) → sha256 архива → `code/<sha>.tar.gz` в S3, если нет → резерв карты → `podspec.TrainingJob(...)` → создание Job. Статус — из Job и его пода; код выхода 75 → `checkpointed`.
+
+Архив хранится в бакете `code` под ключом `<sha>.tar.gz`; до загрузки проверяется tar.gz.
+Строка `jobs` сохраняется до создания Kubernetes Job. Очередь согласования обрабатывает
+события Job и подов и повторяет незавершённые операции. До открытия HTTP API из БД
+восстанавливаются резервы Job, у которых ещё нет пода. Резерв такого Job не истекает
+по TTL и снимается при появлении пода или подтверждённом прекращении запуска.
+Остановка сохраняется в БД, удаляет Job с `Orphan` и затем под с grace. Выход `train`
+сохраняется отдельно от состояния выгрузки. После завершения контейнеров и сохранения
+исхода выгрузки менеджер снимает finalizer AURA. История остаётся после удаления ресурсов.
 
 ## Безопасность
 

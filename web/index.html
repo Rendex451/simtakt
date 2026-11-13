@@ -256,16 +256,19 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
       <div class="form-title" id="job-form-title">Create job</div>
       <div class="form-grid">
         <div class="form-field"><label>Name</label><input type="text" id="j-name" placeholder="e.g. cartpole"/></div>
-        <div class="form-field"><label>Code path on the node</label><input type="text" id="j-code" placeholder="/data/aura/code/cartpole"/></div>
-        <div class="form-field full"><label>Command</label><input type="text" id="j-cmd" placeholder="bash /workspace/code/run.sh" style="font-family:var(--font-mono)"/>
+        <div class="form-field"><label>Code archive (.tar.gz, up to 100 MiB)</label><input type="file" id="j-archive" accept=".gz,.tgz"/></div>
+        <div class="form-field"><label>Existing code SHA-256 (optional with archive)</label><input type="text" id="j-code" placeholder="64 lowercase hex characters"/></div>
+        <div class="form-field full"><label>Command</label><input type="text" id="j-cmd" placeholder="python train.py --headless" style="font-family:var(--font-mono)"/>
           <div class="hint">Complete command line, no shell. Quote arguments with spaces: "a b".</div></div>
         <div class="form-field full"><label>Environment (optional)</label><textarea id="j-env" placeholder="MAX_ITERATIONS=100&#10;NUM_ENVS=1024"></textarea>
-          <div class="hint">One KEY=VALUE per line. AURA_* and NVIDIA_VISIBLE_DEVICES are set by the manager.</div></div>
+          <div class="hint">One KEY=VALUE per line. AURA_*, NVIDIA_* and PATH are set by AURA.</div></div>
         <div class="form-field"><label>Node (machine)</label><select id="j-node" onchange="onNodeChange('j')"></select></div>
         <div class="form-field"><label>GPU</label><select id="j-gpu"></select></div>
-        <div class="form-field"><label>Resume from job (optional)</label><select id="j-resume" onchange="onJobPinChange()"></select></div>
-        <div class="form-field"><label>Snapshot (optional)</label><select id="j-snap" onchange="onJobPinChange()"></select></div>
-        <div class="form-field"><label>Working directory (optional)</label><input type="text" id="j-workdir" placeholder="/workspace/code"/></div>
+        <div class="form-field"><label>Resume from job (optional)</label><select id="j-resume"></select></div>
+        <div class="form-field"><label>Environment</label><select id="j-run-env"><option value="dev">dev</option><option value="prod">prod (admin)</option></select></div>
+        <div class="form-field"><label>Asset prefixes (one per line)</label><textarea id="j-assets" placeholder="nvidia/isaac/5.1/Isaac/Environments/Grid/"></textarea></div>
+        <div class="form-field"><label>Dataset prefixes (one per line)</label><textarea id="j-datasets"></textarea></div>
+        <div class="form-field"><label>Stop grace, seconds (train and upload)</label><input type="number" min="1" max="900" id="j-grace" placeholder="120"/></div>
         <div class="form-field" id="j-image-field"><label>Image (admin, optional)</label><input type="text" id="j-image" placeholder="default job image"/></div>
       </div>
       <div class="form-end">
@@ -278,7 +281,7 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
     <div class="filters">
       <label>Status <select id="jf-status" onchange="renderJobs()">
         <option value="">all</option><option value="active">active</option>
-        <option value="creating">creating</option><option value="running">running</option>
+        <option value="creating">creating</option><option value="fetching">fetching</option><option value="running">running</option>
         <option value="succeeded">succeeded</option><option value="checkpointed">checkpointed</option>
         <option value="stopped">stopped</option><option value="failed">failed</option>
       </select></label>
@@ -385,7 +388,7 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
   <div class="modal">
     <div class="modal-title"><span id="stop-icon"></span>Stop job</div>
     <div class="modal-note" id="stop-info"></div>
-    <div class="modal-field"><label>Grace period, seconds (empty — server default)</label><input type="number" min="0" id="stop-grace" placeholder="120"/></div>
+    <div class="modal-field"><label>Grace period, seconds (empty — server default)</label><input type="number" min="1" max="900" id="stop-grace" placeholder="120"/></div>
     <div class="modal-actions">
       <button class="btn btn-sm" onclick="closeModal('stop-modal')">Cancel</button>
       <button class="btn btn-sm btn-danger" id="stop-btn" onclick="confirmStopJob()">Stop</button>
@@ -403,6 +406,8 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
     </div>
   </div>
 </div>
+
+<div class="modal-bg" id="files-modal"><div class="modal wide"><div class="modal-title">Job files</div><div id="files-box"></div><div class="modal-actions"><button class="btn btn-sm" onclick="closeModal('files-modal')">Close</button></div></div></div>
 
 <div id="toasts"></div>
 
@@ -446,7 +451,7 @@ function ic(n,sz){
 var state={instances:[],nodes:[],snaps:[],users:[],jobs:[],role:null,tab:'instances'};
 // Разделы, для которых у менеджера есть API: снапшоты и обучение
 // показываются, только когда они включены.
-var FEATURES={snapshots:true,restore:true,jobs:false};
+var FEATURES={snapshots:true,restore:true,jobs:true};
 var poll=null;
 function base(){return localStorage.getItem('apiBase')||'';}
 function token(){return localStorage.getItem('token');}
@@ -455,7 +460,7 @@ async function api(path,opts){
   opts=opts||{};
   var headers=opts.headers||{};
   if(token())headers['Authorization']='Bearer '+token();
-  if(opts.body&&!headers['Content-Type'])headers['Content-Type']='application/json';
+  if(opts.body&&!(opts.body instanceof FormData)&&!headers['Content-Type'])headers['Content-Type']='application/json';
   var ctrl,timer;
   if(opts.timeout){ctrl=new AbortController();timer=setTimeout(function(){ctrl.abort();},opts.timeout);}
   try{
@@ -821,240 +826,123 @@ async function reloadLogs(){
 }
 
 /* ---------- jobs ---------- */
-var JOB_BADGE={creating:'starting',running:'ok',succeeded:'ok',checkpointed:'gpu',stopped:'stopped',failed:'error'};
-var JOB_PULSE={creating:'starting',running:'ok',succeeded:'stopped',checkpointed:'stopped',stopped:'stopped',failed:'error'};
-function jobById(id){for(var i=0;i<state.jobs.length;i++)if(state.jobs[i].id===id)return state.jobs[i];return null;}
-function jobActive(j){return j.status==='creating'||j.status==='running';}
+var JOB_BADGE={creating:'starting',fetching:'starting',running:'ok',succeeded:'ok',checkpointed:'gpu',stopped:'stopped',failed:'error'};
+function jobById(id){return state.jobs.find(function(j){return j.id===id;});}
+function jobActive(j){return ['creating','fetching','running'].includes(j.status);}
 function canManageJob(j){return state.role==='admin'||j.owner===localStorage.getItem('username');}
-
 async function loadJobs(silent){
   try{
     var r=await Promise.all([api('/jobs'),api('/nodes')]);
     if(!r[0].ok){if(!silent)toast(await errText(r[0]),true);return;}
-    state.jobs=((await r[0].json()).jobs)||[];
-    state.nodes=((await r[1].json()).nodes)||state.nodes;
+    state.jobs=(await r[0].json()).jobs||[];
+    if(r[1].ok)state.nodes=(await r[1].json())||[];
     renderJobs();
   }catch(e){if(!silent)toast('Failed to load jobs: '+e.message,true);}
 }
-
 function renderJobs(){
-  var el=document.getElementById('jobs-list');
-  var fs=document.getElementById('jf-status').value;
-  var mine=document.getElementById('jf-mine').checked;
-  var me=localStorage.getItem('username');
-  var list=state.jobs.filter(function(j){
-    if(fs==='active'&&!jobActive(j))return false;
-    if(fs&&fs!=='active'&&j.status!==fs)return false;
-    if(mine&&j.owner!==me)return false;
-    return true;
-  }).sort(function(a,b){return (b.created_at||0)-(a.created_at||0);});
-
-  if(!state.jobs.length){el.innerHTML='<div class="empty">'+ic('job',24)+'No jobs yet. Launch one with <b>New job</b>.</div>';return;}
-  if(!list.length){el.innerHTML='<div class="empty">'+ic('empty',24)+'No jobs match the filter.</div>';return;}
-
-  var byNode={};list.forEach(function(j){(byNode[j.node_id]=byNode[j.node_id]||[]).push(j);});
-  var html='';
-  var known={};
-  state.nodes.forEach(function(node){
-    known[node.node_id]=true;
-    var jl=byNode[node.node_id];
-    if(!jl)return;
-    html+='<div class="node-group"><div class="node-head">';
-    html+='<span class="n-name">'+ic('server',16)+esc(node.node_id)+'</span>';
-    html+='<span class="node-status '+node.status+'">'+node.status+'</span>';
-    html+='<span class="n-meta">'+jl.length+' job'+(jl.length===1?'':'s')+'</span>';
-    html+='<span class="gpu-bar">'+jobGpuChips(node)+'</span>';
-    html+='</div>';
-    jl.forEach(function(j){html+=jobCard(j);});
-    html+='</div>';
-  });
-  Object.keys(byNode).forEach(function(n){
-    if(known[n])return;
-    html+='<div class="node-group"><div class="node-head"><span class="n-name">'+ic('server',16)+esc(n)+'</span></div>';
-    byNode[n].forEach(function(j){html+=jobCard(j);});
-    html+='</div>';
-  });
-  el.innerHTML=html;
+  var fs=document.getElementById('jf-status').value,mine=document.getElementById('jf-mine').checked;
+  var list=state.jobs.filter(function(j){return (!mine||j.owner===localStorage.getItem('username'))&&(!fs||(fs==='active'?jobActive(j):j.status===fs));});
+  list.sort(function(a,b){return Date.parse(b.created_at)-Date.parse(a.created_at);});
+  document.getElementById('jobs-list').innerHTML=list.length?list.map(jobCard).join(''):'<div class="empty">No jobs match the filter.</div>';
 }
-// Активные джобы по GPU ноды (по всем джобам, без учёта фильтра).
-function jobGpuChips(node){
-  var n=gpuCount(node);
-  var used={};state.jobs.forEach(function(j){if(j.node_id===node.node_id&&jobActive(j))used[j.gpu_id]=(used[j.gpu_id]||0)+1;});
-  var html='';
-  for(var g=0;g<n;g++){
-    var c=used[String(g)]||0;
-    html+='<span class="gpu-chip'+(c?' used':'')+'">GPU '+g+(c?' · '+c+' active':' · idle')+'</span>';
-  }
-  return html;
-}
-function fmtDur(sec){
-  if(sec==null||sec<0)return '';
-  var h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=Math.floor(sec%60);
-  return (h?h+'h ':'')+(h||m?m+'m ':'')+s+'s';
-}
+function fmtDur(sec){if(sec==null||sec<0)return '';var h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=Math.floor(sec%60);return (h?h+'h ':'')+(h||m?m+'m ':'')+s+'s';}
 function jobCard(j){
-  var st=j.status||'unknown';
-  var active=jobActive(j);
-  var manage=canManageJob(j);
-  var dur='';
-  if(j.started_at){var end=j.finished_at||Math.floor(Date.now()/1000);dur=fmtDur(end-j.started_at);}
-  var h='<div class="card"><div class="card-row"><div style="flex:1;min-width:0">';
-  h+='<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span class="pulse '+(JOB_PULSE[st]||'stopped')+'"></span><span class="inst-name">'+esc(j.name)+'</span></div>';
-  h+='<div class="badges"><span class="badge badge-'+(JOB_BADGE[st]||'stopped')+'">'+esc(st)+'</span>';
-  h+='<span class="badge badge-gpu">GPU '+esc(j.gpu_id)+'</span>';
+  var st=j.status||'unknown',active=jobActive(j),manage=canManageJob(j);
+  var h='<div class="card"><div class="card-row"><div style="flex:1;min-width:0"><div class="inst-name">'+esc(j.name)+'</div><div class="badges">';
+  h+='<span class="badge badge-'+(JOB_BADGE[st]||'stopped')+'">'+esc(st)+'</span>';
+  h+='<span class="badge badge-gpu">'+esc(j.node_id)+' · GPU '+esc(j.gpu_id)+'</span>';
+  h+='<span class="badge badge-'+(j.artifacts_status==='failed'?'error':'stopped')+'">Files: '+esc(j.artifacts_status)+'</span>';
   if(j.exit_code!=null)h+='<span class="badge badge-stopped">exit '+esc(j.exit_code)+'</span>';
   if(j.oom_killed)h+='<span class="badge badge-error">OOM killed</span>';
-  if(j.resume_from_job)h+='<span class="badge badge-stopped">resumed from '+esc(j.resume_from_job)+'</span>';
-  if(j.from_snapshot)h+='<span class="badge badge-stopped">snapshot '+esc(j.from_snapshot)+'</span>';
-  h+='</div><div class="meta">';
-  h+='<span>'+ic('cpu',13)+' <span class="mono">'+esc(j.id)+'</span></span>';
-  h+='<span>'+ic('users',13)+' '+esc(j.owner||'—')+'</span>';
-  h+='<span>'+ic('calendar',13)+' '+fmtTs(j.created_at)+'</span>';
-  if(dur)h+='<span>'+ic('clock',13)+' '+dur+'</span>';
-  h+='<span title="Output directory on the node (click to copy)">'+ic('folder',13)+' <span class="lnk" onclick="copyJobField(\''+j.id+'\',\'output_dir\')">'+esc(j.output_dir)+'</span></span>';
-  h+='</div><div class="meta" style="margin-top:-6px"><span>'+ic('link',13)+' <span class="mono">'+esc(j.code_path)+'</span></span>';
-  h+='<span class="mono">'+esc(j.image)+'</span></div></div>';
-  h+='<div class="actions">';
-  h+='<button class="btn btn-sm" onclick="openJobLogs(\''+j.id+'\')"'+(st==='creating'&&!j.started_at?' disabled title="no container yet"':'')+'>'+ic('logs',14)+'Logs</button>';
-  if(active){
-    h+='<button class="btn btn-sm btn-danger" onclick="askStopJob(\''+j.id+'\')"'+(manage?'':' disabled title="owner or admin only"')+'>'+ic('stop',14)+'Stop</button>';
-  }else{
-    h+='<button class="btn btn-sm" onclick="resumeJob(\''+j.id+'\')" title="New job that continues from this job\'s output">'+ic('resume',14)+'Resume</button>';
-    h+='<button class="btn btn-sm btn-danger" onclick="askDeleteJob(\''+j.id+'\')"'+(manage?'':' disabled title="owner or admin only"')+'>'+ic('trash',14)+'</button>';
-  }
-  h+='</div></div></div>';
-  return h;
+  if(j.stop_requested&&active)h+='<span class="badge badge-starting">Stopping…</span>';
+  if(j.resources_deleted)h+='<span class="badge badge-stopped">Resources removed</span>';
+  h+='</div><div class="meta"><span class="mono">'+esc(j.id)+'</span><span>'+esc(j.owner)+' · '+esc(j.env)+'</span><span>'+fmtTs(j.created_at)+'</span>';
+  if(j.started_at)h+='<span>'+fmtDur(((j.finished_at?Date.parse(j.finished_at):Date.now())-Date.parse(j.started_at))/1000)+'</span>';
+  h+='</div><div class="meta"><span class="mono">'+esc(j.image)+'</span><span>code '+esc(j.code_sha256.slice(0,12))+'</span></div>';
+  if(j.resume_from)h+='<div class="meta">Resumed from '+esc(j.resume_from)+'</div>';
+  if(j.reason||j.artifacts_reason)h+='<div class="meta">'+esc([j.reason,j.artifacts_reason].filter(Boolean).join(' · '))+'</div>';
+  h+='</div><div class="actions"><button class="btn btn-sm" onclick="openJobLogs(\''+j.id+'\')"'+(j.resources_deleted?' disabled':'')+'>Logs</button>';
+  h+='<button class="btn btn-sm" onclick="openJobFiles(\''+j.id+'\')">Files</button>';
+  if(active)h+='<button class="btn btn-sm btn-danger" onclick="askStopJob(\''+j.id+'\')"'+(!manage||j.stop_requested?' disabled':'')+'>Stop</button>';
+  if(j.can_resume)h+='<button class="btn btn-sm" onclick="resumeJob(\''+j.id+'\')">Resume</button>';
+  if(j.can_delete)h+='<button class="btn btn-sm btn-danger" onclick="askDeleteJob(\''+j.id+'\')"'+(manage?'':' disabled')+'>Remove resources</button>';
+  return h+'</div></div></div>';
 }
-function copyJobField(id,field){var j=jobById(id);if(j)copyText(j[field]);}
-
-/* job form */
-function toggleJobForm(show){
-  var f=document.getElementById('job-form');
-  var open=(show===undefined)?f.style.display==='none':show;
-  f.style.display=open?'block':'none';
-  if(open)fillJobForm();
-}
-// Последние command/env/code_path запоминаются в браузере: джобы обычно
-// перезапускают с той же командой.
+function toggleJobForm(show){var f=document.getElementById('job-form'),open=show===undefined?f.style.display==='none':show;f.style.display=open?'block':'none';if(open)fillJobForm();}
 function fillJobForm(){
   document.getElementById('job-form-title').textContent='Create job';
   var saved={};try{saved=JSON.parse(localStorage.getItem('jobForm')||'{}');}catch(e){}
-  ['j-cmd','j-env','j-code','j-workdir'].forEach(function(id){var el=document.getElementById(id);if(!el.value&&saved[id])el.value=saved[id];});
+  ['j-cmd','j-env','j-code','j-assets','j-datasets'].forEach(function(id){var el=document.getElementById(id);if(!el.value&&saved[id])el.value=saved[id];});
   fillNodeSelect('j-node');
-  var rs=document.getElementById('j-resume');
-  var finished=state.jobs.filter(function(j){return !jobActive(j);});
-  rs.innerHTML='<option value="">—</option>'+finished.map(function(j){return '<option value="'+esc(j.id)+'">'+esc(j.name)+' · '+esc(j.id)+' ('+esc(j.status)+')</option>';}).join('');
-  var ss=document.getElementById('j-snap');
-  ss.innerHTML='<option value="">—</option>'+state.snaps.map(function(s){return '<option value="'+esc(s.snapshot_id)+'">'+esc(s.name)+(s.has_scene?' (scene)':'')+'</option>';}).join('');
-  onJobPinChange();
-}
-// Resume и снапшот со сценой привязывают джоб к своей ноде — выбор ноды
-// тогда фиксируется, чтобы не получить 409 от сервера.
-function onJobPinChange(){
-  var nodeSel=document.getElementById('j-node');
-  var rid=document.getElementById('j-resume').value;
-  var sid=document.getElementById('j-snap').value;
-  var pinned='';
-  if(rid){var j=jobById(rid);if(j)pinned=j.node_id;}
-  if(!pinned&&sid){var s=state.snaps.find(function(x){return x.snapshot_id===sid;});if(s&&s.has_scene&&s.instance&&s.instance.node_id)pinned=s.instance.node_id;}
-  if(pinned){
-    if(![].some.call(nodeSel.options,function(o){return o.value===pinned;}))nodeSel.insertAdjacentHTML('beforeend','<option value="'+esc(pinned)+'">'+esc(pinned)+'</option>');
-    nodeSel.value=pinned;nodeSel.disabled=true;
-  }else{nodeSel.disabled=false;}
-  onNodeChange('j');
+  document.getElementById('j-run-env').querySelector('[value="prod"]').disabled=state.role!=='admin';
+  document.getElementById('j-resume').innerHTML='<option value="">—</option>'+state.jobs.filter(function(j){return j.can_resume;}).map(function(j){return '<option value="'+j.id+'">'+esc(j.name)+' · '+j.id+'</option>';}).join('');
 }
 function resumeJob(id){
-  var j=jobById(id);if(!j)return;
-  toggleJobForm(true);
+  var j=jobById(id);if(!j)return;toggleJobForm(true);
   document.getElementById('job-form-title').textContent='Resume '+j.name+' · '+j.id;
   document.getElementById('j-name').value=j.name;
-  document.getElementById('j-code').value=j.code_path;
-  document.getElementById('j-resume').value=j.id;
-  onJobPinChange();
-  document.getElementById('job-form').scrollIntoView({behavior:'smooth',block:'start'});
+  document.getElementById('j-code').value=j.code_sha256;
+  document.getElementById('j-archive').value='';
+  document.getElementById('j-cmd').value=JSON.stringify(j.command);
+  document.getElementById('j-env').value=Object.keys(j.env_vars).map(function(k){return k+'='+j.env_vars[k];}).join('\n');
+  document.getElementById('j-assets').value=j.assets.join('\n');
+  document.getElementById('j-datasets').value=j.datasets.join('\n');
+  document.getElementById('j-resume').value=id;
+  document.getElementById('j-node').value='';onNodeChange('j');
+  document.getElementById('j-grace').value=j.stop_grace_seconds;
+  document.getElementById('j-run-env').value=j.env==='prod'&&state.role==='admin'?'prod':'dev';
+  document.getElementById('j-image').value=state.role==='admin'?j.image:'';
+  document.getElementById('job-form').scrollIntoView({behavior:'smooth'});
 }
-// Разбор командной строки без shell: пробелы разделяют аргументы, кавычки
-// их объединяют.
 function splitArgs(s){
-  var out=[],re=/"([^"]*)"|'([^']*)'|(\S+)/g,m;
-  while((m=re.exec(s))!==null)out.push(m[1]!=null?m[1]:(m[2]!=null?m[2]:m[3]));
-  return out;
+  if(s.trim().startsWith('[')){var a=JSON.parse(s);if(!Array.isArray(a)||a.some(function(v){return typeof v!=='string';}))throw new Error('Command must be an array of strings');return a;}
+  var out=[],arg='',quote=null,started=false;
+  for(var i=0;i<s.length;i++){var c=s[i];if(c.charCodeAt(0)===92&&quote!=="'"){if(++i>=s.length)throw new Error('Trailing command escape');arg+=s[i];started=true;}
+    else if(quote){if(c===quote)quote=null;else arg+=c;}
+    else if(c==='"'||c==="'"){quote=c;started=true;}
+    else if(/\s/.test(c)){if(started){out.push(arg);arg='';started=false;}}
+    else{arg+=c;started=true;}}
+  if(quote)throw new Error('Unclosed command quote');if(started)out.push(arg);return out;
 }
-function parseEnv(text){
-  var env={};
-  text.split('\n').forEach(function(line){
-    line=line.trim();
-    if(!line||line[0]==='#')return;
-    var i=line.indexOf('=');
-    if(i<1)throw new Error('Environment line "'+line+'" is not KEY=VALUE');
-    env[line.slice(0,i).trim()]=line.slice(i+1);
-  });
-  return env;
-}
+function parseEnv(text){var env={};text.split('\n').forEach(function(line){line=line.trim();if(!line||line[0]==='#')return;var i=line.indexOf('=');if(i<1)throw new Error('Expected KEY=VALUE');env[line.slice(0,i).trim()]=line.slice(i+1);});return env;}
 async function createJob(){
   var v=function(id){return document.getElementById(id).value.trim();};
-  var body={name:v('j-name'),code_path:v('j-code'),command:splitArgs(v('j-cmd'))};
-  if(!body.name||!body.code_path||!body.command.length){toast('Name, code path and command are required',true);return;}
-  try{var env=parseEnv(document.getElementById('j-env').value);}catch(e){toast(e.message,true);return;}
-  if(Object.keys(env).length)body.env=env;
-  var opt={workdir:'j-workdir',node_id:'j-node',gpu_id:'j-gpu',resume_from_job:'j-resume',snapshot_id:'j-snap'};
-  Object.keys(opt).forEach(function(k){var x=v(opt[k]);if(x)body[k]=x;});
+  var body={name:v('j-name'),env:v('j-run-env'),code_sha256:v('j-code'),assets:v('j-assets').split(/\s+/).filter(Boolean),datasets:v('j-datasets').split(/\s+/).filter(Boolean)};
+  try{body.command=splitArgs(v('j-cmd'));body.env_vars=parseEnv(document.getElementById('j-env').value);}catch(e){toast(e.message,true);return;}
+  var file=document.getElementById('j-archive').files[0];
+  if(!body.name||!body.command.length||(!file&&!body.code_sha256)){toast('Name, command and code archive or SHA-256 are required',true);return;}
+  if(file&&file.size>104857600){toast('Archive exceeds 100 MiB',true);return;}
+  if(v('j-node'))body.node_id=v('j-node');if(v('j-gpu'))body.gpu_id=v('j-gpu');if(v('j-resume'))body.resume_from=v('j-resume');
+  if(v('j-grace')){body.stop_grace_seconds=Number(v('j-grace'));if(!Number.isInteger(body.stop_grace_seconds)||body.stop_grace_seconds<1||body.stop_grace_seconds>900){toast('Grace must be 1–900 seconds',true);return;}}
   if(state.role==='admin'&&v('j-image'))body.image=v('j-image');
-
-  var btn=document.getElementById('job-create-btn');btn.disabled=true;
-  document.getElementById('job-status').innerHTML='<span class="spin"></span> submitting…';
-  try{
-    var res=await api('/jobs',{method:'POST',body:JSON.stringify(body)});
-    if(res.status===201){
-      var j=await res.json();
-      toast('Job '+j.id+' accepted on '+j.node_id+' / GPU '+j.gpu_id);
-      try{localStorage.setItem('jobForm',JSON.stringify({'j-cmd':v('j-cmd'),'j-env':document.getElementById('j-env').value,'j-code':v('j-code'),'j-workdir':v('j-workdir')}));}catch(e){}
-      document.getElementById('j-name').value='';
-      document.getElementById('j-resume').value='';
-      toggleJobForm(false);
-      loadJobs(true);
-    }else{toast(await errText(res),true);}
-  }catch(e){toast(e.message,true);}
-  finally{btn.disabled=false;document.getElementById('job-status').textContent='';}
+  var form=new FormData();form.append('spec',JSON.stringify(body));if(file)form.append('code',file);
+  var btn=document.getElementById('job-create-btn');btn.disabled=true;document.getElementById('job-status').textContent='Uploading and submitting…';
+  try{var res=await api('/jobs',{method:'POST',body:form});if(res.status!==201){toast(await errText(res),true);return;}
+    var j=await res.json();document.getElementById('j-code').value=j.code_sha256;document.getElementById('j-archive').value='';
+    var saved={};['j-cmd','j-env','j-code','j-assets','j-datasets'].forEach(function(id){saved[id]=document.getElementById(id).value;});try{localStorage.setItem('jobForm',JSON.stringify(saved));}catch(e){}
+    toast('Job '+j.id+' accepted on '+j.node_id+' / GPU '+j.gpu_id);toggleJobForm(false);loadJobs(true);
+  }catch(e){toast(e.message,true);}finally{btn.disabled=false;document.getElementById('job-status').textContent='';}
 }
-
-/* stop / delete */
 var pendingStopJob=null;
-function askStopJob(id){
-  var j=jobById(id);if(!j)return;
-  pendingStopJob=id;
-  document.getElementById('stop-info').innerHTML='Stop <b>'+esc(j.name)+'</b> ('+esc(id)+'): SIGTERM now, SIGKILL after the grace period. A job that saves a checkpoint and exits with code 75 ends as <b>checkpointed</b>.';
-  document.getElementById('stop-grace').value='';
-  openModal('stop-modal');
-}
+function askStopJob(id){pendingStopJob=id;document.getElementById('stop-info').textContent='Stop '+id+': save a checkpoint on SIGTERM. The grace period covers training shutdown and final upload.';document.getElementById('stop-grace').value='';openModal('stop-modal');}
 async function confirmStopJob(){
-  var g=document.getElementById('stop-grace').value.trim();
-  var body=g===''?undefined:JSON.stringify({grace_seconds:parseInt(g,10)});
+  var g=document.getElementById('stop-grace').value.trim(),grace=g?Number(g):null;
+  if(g&&(!Number.isInteger(grace)||grace<1||grace>900)){toast('Grace must be 1–900 seconds',true);return;}
   var btn=document.getElementById('stop-btn');btn.disabled=true;
-  try{
-    var res=await api('/jobs/'+pendingStopJob+'/stop',{method:'POST',body:body});
-    if(res.status===202){var r=await res.json();toast('Stopping (grace '+r.grace_seconds+' s)…');closeModal('stop-modal');loadJobs(true);}
-    else toast(await errText(res),true);
-  }catch(e){toast(e.message,true);}
-  finally{btn.disabled=false;}
+  try{var res=await api('/jobs/'+pendingStopJob+'/stop',{method:'POST',body:g?JSON.stringify({grace_seconds:grace}):undefined});if(res.status===202){toast('Stopping…');closeModal('stop-modal');loadJobs(true);}else toast(await errText(res),true);}catch(e){toast(e.message,true);}finally{btn.disabled=false;}
 }
 var pendingJobDelete=null;
 function askDeleteJob(id){
-  var j=jobById(id);if(!j)return;
-  pendingJobDelete=id;
-  document.getElementById('confirm-title').textContent='Delete job';
-  document.getElementById('confirm-body').innerHTML='Delete the container of <b>'+esc(j.name)+'</b> ('+esc(id)+')? Its output stays on the node in <span style="font-family:var(--font-mono)">'+esc(j.output_dir)+'</span>, but it can no longer be resumed.';
-  document.getElementById('confirm-purge-wrap').style.display='none';
-  document.getElementById('confirm-ok').onclick=doDeleteJob;
-  openModal('confirm-modal');
+  pendingJobDelete=id;document.getElementById('confirm-title').textContent='Remove job resources';
+  document.getElementById('confirm-body').textContent='Remove Kubernetes resources for '+id+'? History, files and the ability to resume remain available.';
+  document.getElementById('confirm-purge-wrap').style.display='none';document.getElementById('confirm-ok').onclick=doDeleteJob;openModal('confirm-modal');
 }
-async function doDeleteJob(){
-  closeModal('confirm-modal');
-  document.getElementById('confirm-ok').onclick=confirmAction; // reset
-  try{var res=await api('/jobs/'+pendingJobDelete,{method:'DELETE'});
-    if(res.status===202){toast('Deleting job…');loadJobs(true);}else toast(await errText(res),true);}
-  catch(e){toast(e.message,true);}
-  pendingJobDelete=null;
+async function doDeleteJob(){closeModal('confirm-modal');document.getElementById('confirm-ok').onclick=confirmAction;try{var res=await api('/jobs/'+pendingJobDelete,{method:'DELETE'});if(res.status===202){toast('Removing resources…');loadJobs(true);}else toast(await errText(res),true);}catch(e){toast(e.message,true);}}
+async function openJobFiles(id){
+  openModal('files-modal');var box=document.getElementById('files-box');box.textContent='Loading…';
+  try{var res=await api('/jobs/'+id+'/files');if(!res.ok){box.textContent=await errText(res);return;}var files=await res.json();box.textContent=files.length?'':'No uploaded files yet.';
+    files.forEach(function(f){var row=document.createElement('div'),a=document.createElement('a');a.href=f.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=f.key+' ('+f.size_bytes+' bytes)';row.appendChild(a);box.appendChild(row);});
+  }catch(e){box.textContent='Failed to load files: '+e.message;}
 }
 
 /* ---------- snapshots ---------- */
@@ -1081,7 +969,7 @@ async function loadSnapshots(){
   }catch(e){toast('Failed to load snapshots: '+e.message,true);}
 }
 function fmtBytes(n){if(!n)return '0 B';var u=['B','KB','MB','GB','TB'],k=0;while(n>=1024&&k<u.length-1){n/=1024;k++;}return (k?n.toFixed(1):n)+' '+u[k];}
-function fmtTs(ts){if(!ts)return '';var d=new Date(ts*1000);var p=function(x){return String(x).padStart(2,'0');};return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());}
+function fmtTs(ts){if(!ts)return '';var d=new Date(typeof ts==='number'?ts*1000:ts);var p=function(x){return String(x).padStart(2,'0');};return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());}
 function renderSnapshots(){
   var el=document.getElementById('snapshots-list');
   if(!state.snaps.length){el.innerHTML='<div class="empty">'+ic('cameraoff',24)+'No snapshots yet. Save one from a running instance.</div>';return;}

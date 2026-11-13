@@ -11,3 +11,7 @@ configMapGenerator:
   - name: aura-scene-server
     files:
       - scene_server.py
+  - name: aura-train-bin
+    files:
+      - python
+      - train-upload

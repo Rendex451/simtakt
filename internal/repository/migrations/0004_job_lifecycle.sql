@@ -1,0 +1,16 @@
+ALTER TABLE jobs
+    ADD COLUMN gpu_index INT NOT NULL DEFAULT 0,
+    ADD COLUMN k8s_name TEXT NOT NULL DEFAULT '',
+    ADD COLUMN job_uid TEXT NOT NULL DEFAULT '',
+    ADD COLUMN pod_name TEXT NOT NULL DEFAULT '',
+    ADD COLUMN pod_uid TEXT NOT NULL DEFAULT '',
+    ADD COLUMN submitted BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN stop_requested BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN stop_grace_seconds BIGINT NOT NULL DEFAULT 120 CHECK (stop_grace_seconds BETWEEN 1 AND 900),
+    ADD COLUMN delete_requested BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN resources_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN finalized BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN reason TEXT NOT NULL DEFAULT '',
+    ADD COLUMN artifacts_status TEXT NOT NULL DEFAULT 'pending',
+    ADD COLUMN artifacts_reason TEXT NOT NULL DEFAULT '';
+CREATE INDEX jobs_reconcile ON jobs (created_at) WHERE NOT finalized AND NOT resources_deleted;

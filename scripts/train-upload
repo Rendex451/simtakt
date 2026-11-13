@@ -1,0 +1,60 @@
+#!/bin/sh
+# Native sidecar: финальный маркер появляется только после успешной выгрузки.
+set -eu
+: "${AURA_JOB_ID:?AURA_JOB_ID is required}"
+: "${AURA_POD_UID:?AURA_POD_UID is required}"
+case "$AURA_JOB_ID" in ''|*[!0-9a-f]*) echo 'invalid job id' >&2; exit 2;; esac
+[ "${#AURA_JOB_ID}" -eq 8 ] || { echo 'invalid job id length' >&2; exit 2; }
+case "$AURA_POD_UID" in ''|*[!A-Za-z0-9-]*) echo 'invalid pod uid' >&2; exit 2;; esac
+interval=${AURA_UPLOAD_INTERVAL_SECONDS:-30}
+case "$interval" in ''|*[!0-9]*) echo 'invalid upload interval' >&2; exit 2;; esac
+[ "$interval" -gt 0 ] || { echo 'upload interval must be positive' >&2; exit 2; }
+output=${AURA_OUTPUT_DIR:-/output}
+remote="s3:runs/$AURA_JOB_ID"
+stopping=0
+trap 'stopping=1' TERM INT
+ready_file=${AURA_UPLOAD_READY_FILE:-/tmp/aura-upload-ready}
+: > "$ready_file"
+
+copy_output() {
+  rclone copy "$output" "$remote" --exclude '/.aura/**' \
+    --retries 2 --low-level-retries 2 --contimeout 5s --timeout 15s --max-duration 45s
+}
+
+while [ "$stopping" -eq 0 ]; do
+  copy_output &
+  child=$!
+  if wait "$child"; then
+    :
+  elif [ "$stopping" -eq 1 ]; then
+    # TERM прерывает wait, но rclone ещё может писать. Дожидаемся его перед
+    # финальным copy, не запуская две выгрузки одного каталога одновременно.
+    trap '' TERM INT
+    wait "$child" || echo '[aura-upload] interrupted periodic copy failed' >&2
+  else
+    echo '[aura-upload] periodic copy failed; will retry' >&2
+  fi
+  [ "$stopping" -eq 0 ] || break
+  sleep "$interval" &
+  timer=$!
+  wait "$timer" || true
+  if [ "$stopping" -eq 1 ]; then
+    trap '' TERM INT
+    kill "$timer" 2>/dev/null || true
+    wait "$timer" 2>/dev/null || true
+  fi
+done
+
+trap '' TERM INT
+echo '[aura-upload] final copy started'
+if ! copy_output; then
+  echo '[aura-upload] final copy failed; no completion marker' >&2
+  exit 1
+fi
+marker=$(printf '{"version":1,"job_id":"%s","pod_uid":"%s"}' "$AURA_JOB_ID" "$AURA_POD_UID")
+if ! printf '%s\n' "$marker" | rclone rcat "$remote/.aura/complete.json" \
+  --retries 2 --low-level-retries 2 --contimeout 5s --timeout 15s --max-duration 45s; then
+  echo '[aura-upload] completion marker upload failed' >&2
+  exit 1
+fi
+echo '[aura-upload] final copy complete; marker uploaded'

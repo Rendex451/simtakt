@@ -35,7 +35,7 @@ func newFetchEnv(t *testing.T) *fetchEnv {
 		image = "rclone/rclone:1.75.2"
 	}
 	e := &fetchEnv{t: t, endpoint: endpoint, image: image, root: t.TempDir()}
-	for _, d := range []string{"assets", "snapshots", "kit"} {
+	for _, d := range []string{"assets", "snapshots", "kit", "code", "resume", "output"} {
 		if err := os.Mkdir(filepath.Join(e.root, d), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -43,7 +43,7 @@ func newFetchEnv(t *testing.T) *fetchEnv {
 	// Контейнер пишет от root: перед удалением TempDir файлы возвращаются
 	// пользователю теста.
 	t.Cleanup(func() {
-		_, _ = e.run(fmt.Sprintf("chown -R %d:%d /cache/assets /snapshots /cache/kit", os.Getuid(), os.Getgid()))
+		_, _ = e.run(fmt.Sprintf("chown -R %d:%d /cache/assets /snapshots /cache/kit /workspace/code /resume /output", os.Getuid(), os.Getgid()))
 	})
 	if out, err := e.run("rclone mkdir s3:assets && rclone mkdir s3:snapshots"); err != nil {
 		t.Fatalf("create buckets: %v\n%s", err, out)
@@ -67,6 +67,9 @@ func (e *fetchEnv) run(script string, extraEnv ...string) (string, error) {
 		"-v", filepath.Join(e.root, "assets") + ":/cache/assets",
 		"-v", filepath.Join(e.root, "snapshots") + ":/snapshots",
 		"-v", filepath.Join(e.root, "kit") + ":/cache/kit",
+		"-v", filepath.Join(e.root, "code") + ":/workspace/code",
+		"-v", filepath.Join(e.root, "resume") + ":/resume",
+		"-v", filepath.Join(e.root, "output") + ":/output",
 	}
 	for _, v := range env {
 		args = append(args, "-e", v)

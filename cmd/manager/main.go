@@ -21,6 +21,7 @@ import (
 	"aura-mngr/internal/service/asset"
 	"aura-mngr/internal/service/auth"
 	"aura-mngr/internal/service/instance"
+	"aura-mngr/internal/service/job"
 	"aura-mngr/internal/service/snapshot"
 	"aura-mngr/internal/storage/s3"
 	"aura-mngr/pkg/placement"
@@ -102,6 +103,17 @@ func main() {
 	}
 	go nodeDiscovery.Run(ctx)
 	assets := asset.New(store)
+	jobs := job.New(kube, repository.NewJobs(pool), allocator, assets, store, repository.NewEvents(pool), job.Config{
+		Namespace: cfg.Namespace, IsaacLabImage: cfg.IsaacLabImage, RcloneImage: cfg.RcloneImage,
+	})
+	if err := kubeCache.OnPod(jobs.Handler()); err != nil {
+		slog.Error("failed to subscribe to training pods", "error", err)
+		os.Exit(1)
+	}
+	if err := kubeCache.OnJob(jobs.Handler()); err != nil {
+		slog.Error("failed to subscribe to training jobs", "error", err)
+		os.Exit(1)
+	}
 	snapshotRepo := repository.NewSnapshots(pool)
 	instances := instance.New(kube, kubeCache.Pods(), allocator, assets, snapshot.NewResolver(snapshotRepo, store, cfg.IsaacSimVersion),
 		repository.NewEvents(pool), instance.Config{
@@ -141,6 +153,11 @@ func main() {
 		slog.Error("failed to start kubernetes cache", slog.Any("error", err))
 		os.Exit(1)
 	}
+	if err := jobs.Restore(ctx); err != nil {
+		slog.Error("failed to restore training reservations", "error", err)
+		os.Exit(1)
+	}
+	go jobs.Run(ctx)
 	nodes, err := kubeCache.Nodes().List(labels.Everything())
 	if err != nil {
 		slog.Error("failed to list gpu nodes", slog.Any("error", err))
@@ -166,6 +183,8 @@ func main() {
 		Instances: instances,
 		Assets:    assets,
 		Snapshots: snapshots,
+		Jobs:      jobs,
+		Codes:     job.NewCode(store),
 	})
 
 	slog.Info("manager started", slog.Int("port", 8080))

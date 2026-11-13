@@ -97,6 +97,46 @@ func used(t *testing.T, a *Allocator) map[string]int {
 	return m
 }
 
+func TestAllocatorRetainedJobSurvivesTTLAndTransitionsToPod(t *testing.T) {
+	e := newEnv(t, []Record{record("pc-6", 0, "GPU-a", 1, StateActive)}, []*corev1.Node{readyNode("pc-6", true)})
+	r, _, err := e.alloc.Reserve(context.Background(), placement.Request{}, placement.Workload{ID: "deadbeef", Kind: podspec.KindJob})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.alloc.Retain(r)
+	e.now = e.now.Add(24 * time.Hour)
+	if used(t, e.alloc)["GPU-a"] != 1 {
+		t.Fatal("durable Job slot expired before pod creation")
+	}
+	p := auraPod("deadbeef", "GPU-a", corev1.PodPending)
+	p.Labels[podspec.LabelKind] = podspec.KindJob
+	if err := e.pods.Add(p); err != nil {
+		t.Fatal(err)
+	}
+	if used(t, e.alloc)["GPU-a"] != 1 {
+		t.Fatal("pod and retained reservation counted twice")
+	}
+	e.alloc.ObservePod(p)
+	p.Status.Phase = corev1.PodSucceeded
+	if err := e.pods.Update(p); err != nil {
+		t.Fatal(err)
+	}
+	if used(t, e.alloc)["GPU-a"] != 0 {
+		t.Fatal("completed Job slot retained")
+	}
+}
+
+func TestAllocatorRejectsJobIDOfExistingInstance(t *testing.T) {
+	e := newEnv(t, []Record{record("pc-6", 0, "GPU-a", 4, StateActive)}, []*corev1.Node{readyNode("pc-6", true)}, auraPod("deadbeef", "GPU-a", corev1.PodRunning))
+	_, _, err := e.alloc.Reserve(context.Background(), placement.Request{}, placement.Workload{ID: "deadbeef", Kind: podspec.KindJob})
+	if !errors.Is(err, ErrWorkloadExists) {
+		t.Fatalf("ID collision: %v", err)
+	}
+	if used(t, e.alloc)["GPU-a"] != 1 {
+		t.Fatal("collision changed occupancy")
+	}
+}
+
 func TestAllocator_stateCountsLivePods(t *testing.T) {
 	e := newEnv(t,
 		[]Record{

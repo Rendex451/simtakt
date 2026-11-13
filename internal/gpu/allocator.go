@@ -22,6 +22,9 @@ import (
 // ErrNodeNotReady — указанная нода есть, но не готова принимать нагрузку.
 var ErrNodeNotReady = errors.New("node is not ready")
 
+// ErrWorkloadExists — ID уже занят подом или резервом любого типа нагрузки.
+var ErrWorkloadExists = errors.New("workload id already exists")
+
 // Records — учёт карт (таблица gpus).
 type Records interface {
 	List(ctx context.Context) ([]Record, error)
@@ -77,7 +80,16 @@ func (a *Allocator) Reserve(ctx context.Context, req placement.Request, w placem
 	defer a.mu.Unlock()
 
 	if _, dup := a.reserved[w.ID]; dup {
-		return Reservation{}, placement.Decision{}, fmt.Errorf("workload %s already has a reservation", w.ID)
+		return Reservation{}, placement.Decision{}, fmt.Errorf("%w: %s", ErrWorkloadExists, w.ID)
+	}
+	pods, err := a.pods.List(labels.Everything())
+	if err != nil {
+		return Reservation{}, placement.Decision{}, err
+	}
+	for _, p := range pods {
+		if p.Labels[podspec.LabelID] == w.ID {
+			return Reservation{}, placement.Decision{}, fmt.Errorf("%w: %s", ErrWorkloadExists, w.ID)
+		}
 	}
 	s, err := a.state(ctx)
 	if err != nil {
@@ -107,6 +119,15 @@ func (a *Allocator) Release(id string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	delete(a.reserved, id)
+}
+
+// Retain держит выбранную карту Job до появления пода или явного Release.
+// Выбор уже сохранён в jobs; резерв восстанавливается до приёма запросов API.
+func (a *Allocator) Retain(r Reservation) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	r.Expires = time.Time{}
+	a.reserved[r.Workload.ID] = r
 }
 
 // ObservePod снимает резерв, ставший подом. Вызывается из обработчика
@@ -228,7 +249,7 @@ func (a *Allocator) state(ctx context.Context) (snapshot, error) {
 
 	now := a.now()
 	for id, r := range a.reserved {
-		if !now.Before(r.Expires) {
+		if !r.Expires.IsZero() && !now.Before(r.Expires) {
 			slog.Warn("gpu reservation expired without a pod",
 				slog.String("workload_id", id), slog.String("gpu_uuid", r.GPUUUID))
 			delete(a.reserved, id)

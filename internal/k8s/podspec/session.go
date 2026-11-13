@@ -122,10 +122,7 @@ func FetchScript(uid int, assets []string, snapshotID string, hasScene bool) str
 		fmt.Sprintf("chown %d:%d /cache/kit", uid, uid),
 		fmt.Sprintf("chown -R %d:%d /snapshots", uid, uid),
 	}
-	for _, prefix := range assets {
-		lines = append(lines, fmt.Sprintf("flock %s rclone sync %s %s",
-			shellQuote("/cache/assets/.aura-sync.lock"), shellQuote("s3:assets/"+prefix), shellQuote("/cache/assets/"+prefix)))
-	}
+	lines = append(lines, assetSyncCommands(assets)...)
 	if snapshotID != "" {
 		lines = append(lines,
 			fmt.Sprintf("rclone copy %s %s", shellQuote("s3:snapshots/"+snapshotID), shellQuote("/snapshots/"+snapshotID)),
@@ -137,6 +134,15 @@ func FetchScript(uid int, assets []string, snapshotID string, hasScene bool) str
 		lines = append(lines, fmt.Sprintf("chown -R %d:%d /snapshots", uid, uid))
 	}
 	return strings.Join(lines, "\n")
+}
+
+func assetSyncCommands(prefixes []string) []string {
+	var lines []string
+	for _, prefix := range prefixes {
+		lines = append(lines, fmt.Sprintf("flock %s rclone sync %s %s",
+			shellQuote("/cache/assets/.aura-sync.lock"), shellQuote("s3:assets/"+prefix), shellQuote("/cache/assets/"+prefix)))
+	}
+	return lines
 }
 
 // syncScript держит контейнер sync живым до остановки пода: менеджер

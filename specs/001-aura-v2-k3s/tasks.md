@@ -67,14 +67,17 @@
 
 ## Фаза 5. Обучение [US4]
 
-- [ ] **T050** [P] `podspec.TrainingJob` по `contracts/workloads.md`; `scripts/python` (exec-обёртка); тесты.
-- [ ] **T051** [P] Вычисление статуса обучения из Job и пода, включая код 75 и `OOMKilled`; тесты.
-- [ ] **T052** `GET /code/{sha256}`; приём архива в `POST /jobs` (multipart, лимит 100 МБ, sha256, пропуск загрузки при наличии).
-- [ ] **T053** `service/job`: create, list, get, logs (`follow`), stop (удаление пода с grace), delete; запись в `jobs` и фиксация кода выхода; вкладка обучения в `web/index.html` (`FEATURES.jobs`).
-- [ ] **T054** `GET /jobs/{id}/files` — presigned-ссылки на `runs/<id>/`.
-- [ ] **T055** `resume_from`: скачивание выхода прошлого запуска в `/resume`.
+- [x] **T050** [P] `podspec.TrainingJob` по `contracts/workloads.md`; `scripts/python` (exec-обёртка), `train-upload`; тесты.
+- [x] **T051** [P] Вычисление статуса обучения из Job и пода, включая код 75 и `OOMKilled`; отдельное состояние выгрузки; тесты.
+- [x] **T052** `GET /code/{sha256}`; приём архива в `POST /jobs` (multipart, лимит 100 МиБ, sha256, проверка tar.gz, пропуск загрузки при наличии).
+- [x] **T053** `service/job`: create, list, get, logs (`follow`), stop (Orphan Job, удаление пода с grace), delete; запись в `jobs` и фиксация кода выхода; восстановление операций и резервов, finalizer; вкладка обучения в `web/index.html` (`FEATURES.jobs`).
+- [x] **T054** `GET /jobs/{id}/files` — presigned-ссылки на `runs/<id>/`.
+- [x] **T055** `resume_from`: проверка готовности результата, скачивание выхода прошлого запуска в `/resume`.
 
 **Контрольная точка:** сценарии истории 4 проходят на стенде, в том числе остановка с `checkpointed` и продолжение на другой ноде.
+
+Приёмка фазы на GPU-кластере выполняется по разделу «Обучение: приёмка через API»
+в `quickstart.md`; до её прохождения контрольная точка фазы остаётся открытой.
 
 ## Фаза 6. Развёртывание и документация [US5]
 

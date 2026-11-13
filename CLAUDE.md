@@ -42,7 +42,7 @@ go test ./...                     # тестам с БД нужен DATABASE_TES
 # SeaweedFS запущен с этими ключами (-s3.config, как в deploy/k8s/seaweedfs.yaml)
 # тесты скрипта fetch дополнительно запускают образ rclone через docker
 # (RCLONE_TEST_IMAGE, по умолчанию rclone/rclone:1.75.2)
-pytest scripts/test_scene_server.py
+pytest scripts/test_scene_server.py scripts/test_training_scripts.py
 ```
 
 `scene_server.py` тестируется на заглушках `omni`/`carb`/`pydantic` — эти модули есть
@@ -54,7 +54,7 @@ CI нет; из каталога `aura-mngr/`:
 
 ```bash
 go build ./... && go vet ./... && gofmt -l . && go test ./...
-pytest scripts/test_scene_server.py
+pytest scripts/test_scene_server.py scripts/test_training_scripts.py
 ```
 
 Всё, что проверяется только на кластере, оформляется манифестами и инструкцией

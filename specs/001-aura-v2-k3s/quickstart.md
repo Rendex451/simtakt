@@ -72,3 +72,133 @@ Python-модуль при обновлении ConfigMap. Перезапуск 
   `assets`, `snapshots`, `code`, `runs`. Для SeaweedFS топология
   `http://127.0.0.1:9333/dir/status` показывает writable-тома соответствующих
   collection; доступность TCP-порта или HEAD бакета не подтверждает запись.
+
+### Обучение: приёмка через API
+
+На служебной ноде, из каталога с текущим исходным кодом `aura-mngr/`:
+
+```bash
+docker build -t aura-manager:dev .
+docker save aura-manager:dev | sudo k3s ctr images import -
+sudo k3s kubectl apply -f deploy/k8s/rbac.yaml
+sudo k3s kubectl apply -k scripts
+sudo k3s kubectl -n aura rollout restart deployment/aura-manager
+sudo k3s kubectl -n aura rollout status deployment/aura-manager --timeout=180s
+sudo k3s kubectl -n aura logs deployment/aura-manager --tail=100
+```
+
+На GPU-нодах импортированы Isaac Lab 2.3.2 и rclone 1.75.2. Манифесты
+`deploy/k8s` включают миграцию `0004_job_lifecycle`, права patch на поды и
+ConfigMap `aura-train-bin` с `python` и `train-upload`. Проверка использует
+`examples/jobs/checkpoint/train.py`: настоящий SimulationApp, обработчик SIGTERM,
+атомарная запись чекпоинта и продолжение счётчика; RL-обучение проверяется отдельно T045.
+Рабочий каталог кода read-only, поэтому результаты обучения пишутся в `$AURA_OUTPUT_DIR`.
+Код устанавливает обработчик SIGTERM после создания SimulationApp и завершается с 75
+только после сохранения чекпоинта. Общий grace учитывает также финальную выгрузку.
+
+Команды выполняются из `aura-mngr/`; `API` — URL менеджера, `TOKEN` — JWT пользователя
+с правом `dev`. `NODE_A` и `NODE_B` — две разные готовые GPU-ноды из `GET /nodes`.
+
+```bash
+WORK=$(mktemp -d)
+tar -czf "$WORK/code.tar.gz" -C examples/jobs/checkpoint train.py
+SHA=$(sha256sum "$WORK/code.tar.gz" | cut -d' ' -f1)
+jq -n --arg node "$NODE_A" '{name:"checkpoint-check",node_id:$node,
+  command:["python","train.py","--simulation-app","--seconds","600"],
+  stop_grace_seconds:300}' > "$WORK/spec.json"
+curl --fail-with-body -sS -H "Authorization: Bearer $TOKEN" \
+  -F "spec=@$WORK/spec.json;type=application/json" -F "code=@$WORK/code.tar.gz" \
+  "$API/jobs" > "$WORK/created.json"
+ID=$(jq -r .id "$WORK/created.json")
+jq . "$WORK/created.json"
+curl --fail-with-body -sS -H "Authorization: Bearer $TOKEN" "$API/code/$SHA"
+```
+
+Ожидание: `201`, сразу известны ID, нода, карта и хэш; после `fetching` — `running`.
+`GET /jobs/<id>/logs?tail=200` содержит `TRAIN_READY pid=1`. Для потокового просмотра:
+
+```bash
+curl --fail-with-body -sSN -H "Authorization: Bearer $TOKEN" \
+  "$API/jobs/$ID/logs?tail=100&follow=true"
+```
+
+Перед stop дождаться `TRAIN_READY`, затем в другом терминале:
+
+```bash
+curl --fail-with-body -sS -H "Authorization: Bearer $TOKEN" -X POST "$API/jobs/$ID/stop"
+curl --fail-with-body -sS -H "Authorization: Bearer $TOKEN" "$API/jobs/$ID"
+curl --fail-with-body -sS -H "Authorization: Bearer $TOKEN" "$API/jobs/$ID/files" > "$WORK/files.json"
+```
+
+Ожидание после завершения: `status=checkpointed`, `exit_code=75`, `artifacts_status=ready`,
+`can_delete=true`; в списке файлов есть `checkpoint.json`, `.aura/` отсутствует.
+Скачать файл по presigned URL с пользовательской машины: `step > 0`, `exit_code=75`.
+Пока `train` уже завершился, а upload ещё работает, `can_delete=false`; удаление даёт 409.
+
+Продолжение без передачи архива, на другой ноде:
+
+```bash
+jq -n --arg node "$NODE_B" --arg sha "$SHA" --arg previous "$ID" \
+  '{name:"resume-check",node_id:$node,code_sha256:$sha,resume_from:$previous,
+    command:["python","train.py","--simulation-app","--seconds","60"],
+    stop_grace_seconds:300}' > "$WORK/resume.json"
+curl --fail-with-body -sS -H "Authorization: Bearer $TOKEN" \
+  -F "spec=@$WORK/resume.json;type=application/json" "$API/jobs" > "$WORK/resumed.json"
+RESUME_ID=$(jq -r .id "$WORK/resumed.json")
+jq . "$WORK/resumed.json"
+```
+
+Ожидание: в логах нового ID — `RESUMED step=...`, итоговый счётчик больше исходного,
+`succeeded`, `exit_code=0`, `artifacts_status=ready`. Нода — `NODE_B`.
+Удалить ресурсы первого запуска через `DELETE /jobs/<id>`: ответ 202,
+после очистки `resources_deleted=true`; история, файлы и resume доступны.
+
+Дополнительные проверки на тестовых запусках:
+
+- Перезапустить менеджер до появления пода, во время обучения и во время stop:
+  слот не теряется, второй Job не появляется, остановка продолжается.
+- Остановить сразу после `201`, повторить stop: GPU освобождается после прекращения
+  нагрузки; при остановке до создания пода он не запускается.
+- Указать отсутствующий код, неверный хэш, архив с `../` или ссылкой: 400/404,
+  слот не занимается. Архив более 100 МиБ даёт 413.
+- Сымитировать сбой финальной выгрузки: код train сохраняется независимо от upload,
+  `artifacts_status=failed`, resume даёт 409. При временной недоступности S3 менеджер
+  повторяет проверку и удерживает finalizer до сохранения исхода.
+- Завершить train с кодом 1 и отдельный запуск через OOM: `failed`, точный код;
+  у OOM — `oom_killed=true`. 137/143 без запроса stop не считаются `stopped`.
+- На одной GPU запустить сессию и обучение: оба учитываются в `GET /nodes`, общий
+  лимит слотов соблюдается. Пользователь с правом только `prod` не создаёт и
+  не останавливает обучение; чужой stop/delete даёт 403, admin имеет доступ.
+
+T045 подтверждает локальный корень NVIDIA-ассетов на настоящем Cartpole:
+`deploy/spikes/README.md`, раздел T045. В пользовательском коде корень передаётся в
+SimulationApp; стандартному `train.py` Isaac Lab — через `--kit_args` с настройками
+`--/persistent/isaac/asset_root/default` и `--/persistent/isaac/asset_root/cloud`.
+
+Для разбора результата сохранить ответы API и логи до удаления подов. На машине
+пользователя (без токена и presigned URL в диагностическом файле):
+
+```bash
+for run in "$ID" "$RESUME_ID"; do
+  curl --fail-with-body -sS -H "Authorization: Bearer $TOKEN" "$API/jobs/$run" > "$WORK/$run.json"
+  curl -sS -H "Authorization: Bearer $TOKEN" "$API/jobs/$run/logs?tail=300" > "$WORK/$run-train.log"
+  curl --fail-with-body -sS -H "Authorization: Bearer $TOKEN" "$API/jobs/$run/files" \
+    | jq 'map(del(.url))' > "$WORK/$run-files.json"
+done
+```
+
+На служебной ноде, подставив ID обоих запусков:
+
+```bash
+ID=<первый-id>
+RESUME_ID=<второй-id>
+k() { sudo k3s kubectl -n aura "$@"; }
+k logs deployment/aura-manager --tail=500 > phase5-manager.log
+for run in "$ID" "$RESUME_ID"; do
+  k get pods -l "aura.dev/id=$run" -o json > "phase5-$run-pods.json"
+  for container in fetch train upload; do
+    k logs -l "aura.dev/id=$run" -c "$container" --tail=300 \
+      > "phase5-$run-$container.log" 2>&1 || true
+  done
+done
+```

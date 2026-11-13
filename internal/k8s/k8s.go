@@ -1,4 +1,4 @@
-// Package k8s — клиент Kubernetes API, informers подов AURA и GPU-нод.
+// Package k8s — клиент Kubernetes API, informers подов и Job AURA и GPU-нод.
 package k8s
 
 import (
@@ -50,11 +50,12 @@ func NewClient(kubeconfig string) (kubernetes.Interface, *rest.Config, error) {
 	return cs, cfg, nil
 }
 
-// Cache держит в памяти поды AURA в её namespace и GPU-ноды кластера.
+// Cache держит в памяти поды и Job AURA в её namespace и GPU-ноды кластера.
 // Источник правды — Kubernetes; кэш восстанавливается из него при старте.
 type Cache struct {
 	pods  cache.SharedIndexInformer
 	nodes cache.SharedIndexInformer
+	jobs  cache.SharedIndexInformer
 
 	podFactory  informers.SharedInformerFactory
 	nodeFactory informers.SharedInformerFactory
@@ -71,6 +72,7 @@ func NewCache(cs kubernetes.Interface, namespace string, resync time.Duration) *
 	)
 	return &Cache{
 		pods:        podFactory.Core().V1().Pods().Informer(),
+		jobs:        podFactory.Batch().V1().Jobs().Informer(),
 		nodes:       nodeFactory.Core().V1().Nodes().Informer(),
 		podFactory:  podFactory,
 		nodeFactory: nodeFactory,
@@ -81,7 +83,7 @@ func NewCache(cs kubernetes.Interface, namespace string, resync time.Duration) *
 func (c *Cache) Start(ctx context.Context) error {
 	c.podFactory.Start(ctx.Done())
 	c.nodeFactory.Start(ctx.Done())
-	if !cache.WaitForCacheSync(ctx.Done(), c.pods.HasSynced, c.nodes.HasSynced) {
+	if !cache.WaitForCacheSync(ctx.Done(), c.pods.HasSynced, c.nodes.HasSynced, c.jobs.HasSynced) {
 		return fmt.Errorf("failed to sync kubernetes cache: %w", ctx.Err())
 	}
 	return nil
@@ -107,6 +109,12 @@ func (c *Cache) OnPod(h cache.ResourceEventHandler) error {
 // OnNode подписывает обработчик на изменения GPU-нод.
 func (c *Cache) OnNode(h cache.ResourceEventHandler) error {
 	_, err := c.nodes.AddEventHandler(h)
+	return err
+}
+
+// OnJob подписывает обработчик на Job AURA до запуска кэша.
+func (c *Cache) OnJob(h cache.ResourceEventHandler) error {
+	_, err := c.jobs.AddEventHandler(h)
 	return err
 }
 

@@ -26,6 +26,8 @@ type Deps struct {
 	Instances Instances
 	Assets    Assets
 	Snapshots Snapshots
+	Jobs      Jobs
+	Codes     Codes
 }
 
 type Server struct {
@@ -36,10 +38,12 @@ type Server struct {
 	instances Instances
 	assets    Assets
 	snapshots Snapshots
+	jobs      Jobs
+	codes     Codes
 }
 
 func NewServer(d Deps) *Server {
-	return &Server{auth: d.Auth, nodes: d.Nodes, gpus: d.GPUs, discovery: d.Discovery, instances: d.Instances, assets: d.Assets, snapshots: d.Snapshots}
+	return &Server{auth: d.Auth, nodes: d.Nodes, gpus: d.GPUs, discovery: d.Discovery, instances: d.Instances, assets: d.Assets, snapshots: d.Snapshots, jobs: d.Jobs, codes: d.Codes}
 }
 
 func (s *Server) Router() http.Handler {
@@ -106,6 +110,16 @@ func (s *Server) Router() http.Handler {
 
 		r.Get("/assets", s.listAssets)
 		r.With(authapi.RequireEnv(auth.EnvDev)).Post("/assets/uploads", s.createUpload)
+		r.Get("/code/{sha256}", s.codeExists)
+		r.Get("/jobs", s.listJobs)
+		r.With(authapi.RequireEnv(auth.EnvDev)).Post("/jobs", s.createJob)
+		r.Route("/jobs/{id}", func(r chi.Router) {
+			r.Get("/", s.getJob)
+			r.Get("/logs", s.jobLogs)
+			r.Get("/files", s.jobFiles)
+			r.With(authapi.RequireEnv(auth.EnvDev)).Post("/stop", s.stopJob)
+			r.With(authapi.RequireEnv(auth.EnvDev)).Delete("/", s.deleteJob)
+		})
 	})
 	return r
 }

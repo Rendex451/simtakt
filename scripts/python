@@ -1,0 +1,13 @@
+#!/bin/bash
+# Окружение Isaac Sim без дочернего Python: после exec интерпретатор — PID 1.
+set -eo pipefail
+ISAAC_DIR=${AURA_ISAAC_SIM_ROOT:-/isaac-sim}
+export CARB_APP_PATH="$ISAAC_DIR/kit"
+export ISAAC_PATH="$ISAAC_DIR"
+export EXP_PATH="$ISAAC_DIR/apps"
+source "$ISAAC_DIR/setup_python_env.sh"
+export RESOURCE_NAME=IsaacSim
+export LD_PRELOAD="$ISAAC_DIR/kit/libcarb.so${LD_PRELOAD:+:$LD_PRELOAD}"
+export PYTHONUNBUFFERED=1
+export PYTHONDONTWRITEBYTECODE=1
+exec "$ISAAC_DIR/kit/python/bin/python3" "$@"
