@@ -402,6 +402,7 @@ def test_prints_its_own_fingerprint(clean_modules, capsys):
     expected = hashlib.sha256(SCENE_SERVER.read_bytes()).hexdigest()[:12]
     assert expected in out
     assert module._fingerprint() == expected
+    assert module.SCENE_SERVER_SHA256 == hashlib.sha256(SCENE_SERVER.read_bytes()).hexdigest()
 
 
 # Расширения стриминга Isaac Sim 5.1 в режиме headless.

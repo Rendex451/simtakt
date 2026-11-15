@@ -183,3 +183,44 @@ func validateArchive(src io.Reader) error {
 	}
 	return nil
 }
+
+// File читает ограниченный файл из проверенного архива без распаковки на диск.
+func (c *Code) File(ctx context.Context, sha, name string, limit int64) ([]byte, error) {
+	if err := c.Exists(ctx, sha); err != nil {
+		return nil, err
+	}
+	r, err := c.store.Get(ctx, s3.BucketCode, sha+".tar.gz")
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	gz, err := gzip.NewReader(r)
+	if err != nil {
+		return nil, err
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return nil, fmt.Errorf("%w: code archive is missing %s", ErrNotFound, name)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if path.Clean(h.Name) != name || h.Typeflag != tar.TypeReg {
+			continue
+		}
+		if h.Size > limit {
+			return nil, ErrTooLarge
+		}
+		b, err := io.ReadAll(io.LimitReader(tr, limit+1))
+		if err != nil {
+			return nil, err
+		}
+		if int64(len(b)) > limit {
+			return nil, ErrTooLarge
+		}
+		return b, nil
+	}
+}

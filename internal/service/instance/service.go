@@ -42,7 +42,8 @@ var (
 )
 
 var (
-	// Имя — как в v1, и оканчивается буквой или цифрой: оно хранится в метке.
+	requestedIDPattern = regexp.MustCompile(`^[0-9a-f]{8}$`)
+	// Имя хранится в метке и оканчивается буквой или цифрой.
 	namePattern       = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9_.-]{0,47}[A-Za-z0-9])?$`)
 	assetPattern      = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*/$`)
 	snapshotIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -98,9 +99,12 @@ type Actor struct {
 }
 
 type CreateRequest struct {
-	Name  string
-	Env   string
-	Owner string
+	RequestedID    string
+	InputSnapshot  string
+	ProjectVersion string
+	Name           string
+	Env            string
+	Owner          string
 	// Admin — владелец admin: только он создаёт инстансы в prod.
 	Admin      bool
 	NodeID     string
@@ -221,7 +225,7 @@ func validate(req CreateRequest) error {
 
 func (s *Service) session(id string, req CreateRequest, r gpu.Reservation) podspec.Session {
 	return podspec.Session{
-		Namespace: s.cfg.Namespace, ID: id, Name: req.Name, Env: req.Env, Owner: req.Owner,
+		InputSnapshot: req.InputSnapshot, ProjectVersion: req.ProjectVersion, Namespace: s.cfg.Namespace, ID: id, Name: req.Name, Env: req.Env, Owner: req.Owner,
 		Node: r.Node, GPUUUID: r.GPUUUID, GPUIndex: r.GPUIndex,
 		SnapshotID: req.SnapshotID, SnapshotHasScene: req.snapshotHasScene, Assets: req.Assets, Restart: req.Restart,
 		CreatedAt:     s.now(),
@@ -262,15 +266,29 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (Instance, erro
 	if err := validate(req); err != nil {
 		return Instance{}, err
 	}
-	id := s.uniqueID()
+	id := req.RequestedID
+	if id == "" {
+		id = s.uniqueID()
+	} else {
+		if !requestedIDPattern.MatchString(id) {
+			return Instance{}, ErrInvalid
+		}
+		if _, err := s.Get(ctx, id); err == nil {
+			return Instance{}, ErrBusy
+		} else if !errors.Is(err, ErrNotFound) {
+			return Instance{}, err
+		}
+	}
 
 	// Пробная сборка пода ловит значения, недопустимые в метках (например,
 	// имя пользователя), до того как занят слот.
 	if _, err := podspec.SessionPod(s.session(id, req, gpu.Reservation{Node: "node", GPUUUID: "GPU-0"})); err != nil {
 		return Instance{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	if err := s.assets.CheckPrefixes(ctx, req.Assets); err != nil {
-		return Instance{}, err
+	if req.InputSnapshot == "" {
+		if err := s.assets.CheckPrefixes(ctx, req.Assets); err != nil {
+			return Instance{}, err
+		}
 	}
 
 	r, d, err := s.alloc.Reserve(ctx, placement.Request{Node: req.NodeID, GPU: req.GPUID, Class: podspec.ClassSession},

@@ -16,7 +16,7 @@ nvidia/isaac/5.1/Isaac/IsaacLab/Robots/Classic/Cartpole/
 nvidia/isaac/5.1/Isaac/Environments/Grid/
 ```
 
-Все результаты пишутся в `/output`: `model_final.pt`, `policy.json`,
+Все результаты пишутся в `/output`: `model_final.pt`, `policy.json`, `policy-manifest.json`,
 `evaluation.json`, периодические чекпоинты и TensorBoard events.
 При SIGTERM обучение сохраняет чекпоинт и выходит с 75;
 `resume_from` загружает `model_final.pt` из `/resume`.
@@ -46,6 +46,8 @@ python3 examples/jobs/cartpole/prepare_playback.py ~/Downloads/policy.json \
 и нажать Upload and run. Результат и ошибка запуска отображаются в диалоге,
 последующий вывод обработчиков — в Instance logs. Открыть стрим для просмотра.
 Скрипт создаёт новую сцену, заменяя текущую сцену этого инстанса.
+Пол создаётся процедурно как USD mesh с коллизией; полный каталог NVIDIA-ассетов
+для него не требуется. Cartpole загружается из локального кэша по явному пути.
 Для запуска через Script Editor файл, доступный внутри контейнера, открывается
 через File → Open; путь ноутбука не является путём контейнера.
 
@@ -67,3 +69,13 @@ python3 -m unittest discover -s examples/jobs/cartpole -p test_playback.py
 Источники: [задача и наблюдения](https://github.com/isaac-sim/IsaacLab/blob/v2.3.2/source/isaaclab_tasks/isaaclab_tasks/direct/cartpole/cartpole_env.py),
 [параметры робота](https://github.com/isaac-sim/IsaacLab/blob/v2.3.2/source/isaaclab_assets/isaaclab_assets/robots/cartpole.py),
 [SingleArticulation](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/py/source/extensions/isaacsim.core.prims/docs/index.html#isaacsim.core.prims.SingleArticulation).
+
+## Проект через GUI AURA
+
+Во вкладке Projects действие From Cartpole template сохраняет `train.py` и `aura.yaml`
+как версию проекта. Training command и Seed редактируются перед Save new version.
+Train selected version создаёт обучение на закреплённых входных данных.
+После завершения и Files: ready действие View in simulator подготавливает сессию
+и показывает адрес для Isaac Sim Streaming Client. Веса actor подключаются отдельным
+файлом. Манифест политики связывает `model_final.pt` с экспортом и его SHA-256.
+Seed обучения берётся из переменной `SEED`, заданной версией проекта.

@@ -276,7 +276,20 @@ func (s *Server) jobLogs(w http.ResponseWriter, r *http.Request) {
 		}
 		follow = b
 	}
-	logs, err := s.jobs.Logs(r.Context(), chi.URLParam(r, "id"), tail, follow)
+	var logs io.ReadCloser
+	var err error
+	if container := r.URL.Query().Get("container"); container != "" {
+		source, ok := s.jobs.(interface {
+			LogsContainer(context.Context, string, int64, bool, string) (io.ReadCloser, error)
+		})
+		if !ok {
+			response.Error(w, "container logs unavailable", 501)
+			return
+		}
+		logs, err = source.LogsContainer(r.Context(), chi.URLParam(r, "id"), tail, follow, container)
+	} else {
+		logs, err = s.jobs.Logs(r.Context(), chi.URLParam(r, "id"), tail, follow)
+	}
 	if err != nil {
 		jobError(w, "logs", err)
 		return

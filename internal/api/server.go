@@ -9,6 +9,7 @@ import (
 	authapi "aura-mngr/internal/api/auth"
 	"aura-mngr/internal/api/response"
 	"aura-mngr/internal/service/auth"
+	"aura-mngr/internal/service/project"
 	"aura-mngr/web"
 
 	"github.com/go-chi/chi/v5"
@@ -18,7 +19,11 @@ import (
 
 // Deps — зависимости хендлеров.
 type Deps struct {
-	Auth *auth.Service
+	Pods        corelisters.PodLister
+	Projects    *project.Service
+	Playbacks   *project.PlaybackService
+	Diagnostics func() any
+	Auth        *auth.Service
 	// Nodes — GPU-ноды из кэша informer.
 	Nodes     corelisters.NodeLister
 	GPUs      GPUUsage
@@ -31,19 +36,23 @@ type Deps struct {
 }
 
 type Server struct {
-	auth      *auth.Service
-	nodes     corelisters.NodeLister
-	gpus      GPUUsage
-	discovery DiscoveryQueue
-	instances Instances
-	assets    Assets
-	snapshots Snapshots
-	jobs      Jobs
-	codes     Codes
+	pods        corelisters.PodLister
+	projects    *project.Service
+	playbacks   *project.PlaybackService
+	diagnostics func() any
+	auth        *auth.Service
+	nodes       corelisters.NodeLister
+	gpus        GPUUsage
+	discovery   DiscoveryQueue
+	instances   Instances
+	assets      Assets
+	snapshots   Snapshots
+	jobs        Jobs
+	codes       Codes
 }
 
 func NewServer(d Deps) *Server {
-	return &Server{auth: d.Auth, nodes: d.Nodes, gpus: d.GPUs, discovery: d.Discovery, instances: d.Instances, assets: d.Assets, snapshots: d.Snapshots, jobs: d.Jobs, codes: d.Codes}
+	return &Server{pods: d.Pods, projects: d.Projects, playbacks: d.Playbacks, diagnostics: d.Diagnostics, auth: d.Auth, nodes: d.Nodes, gpus: d.GPUs, discovery: d.Discovery, instances: d.Instances, assets: d.Assets, snapshots: d.Snapshots, jobs: d.Jobs, codes: d.Codes}
 }
 
 func (s *Server) Router() http.Handler {
@@ -58,7 +67,10 @@ func (s *Server) Router() http.Handler {
 
 	// Веб-интерфейс отдаётся без авторизации: она — на уровне вызовов API.
 	r.Handle("/ui", http.RedirectHandler("/ui/", http.StatusMovedPermanently))
-	r.Handle("/ui/*", http.StripPrefix("/ui", http.FileServer(http.FS(web.FS))))
+	r.Handle("/ui/*", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		http.StripPrefix("/ui", http.FileServer(http.FS(web.FS))).ServeHTTP(w, r)
+	}))
 	r.Get("/", func(w http.ResponseWriter, req *http.Request) {
 		http.Redirect(w, req, "/ui/", http.StatusFound)
 	})
@@ -79,6 +91,20 @@ func (s *Server) Router() http.Handler {
 		})
 
 		r.Get("/nodes", s.listNodes)
+		r.Get("/diagnostics", s.diagnosticsInfo)
+		r.With(s.projectRoutes).Group(func(r chi.Router) {
+			r.Get("/projects", s.listProjects)
+			r.Get("/projects/templates/cartpole", s.projectTemplate)
+			r.Get("/projects/templates/cartpole/{file}", s.projectTemplate)
+			r.With(authapi.RequireEnv(auth.EnvDev)).Post("/projects", s.createProject)
+			r.Get("/projects/{id}/versions/{version}/code", s.projectCode)
+			r.With(authapi.RequireEnv(auth.EnvDev)).Post("/projects/{id}/versions", s.addProjectVersion)
+			r.With(authapi.RequireEnv(auth.EnvDev)).Post("/projects/{id}/versions/{version}/jobs", s.launchProject)
+			r.With(authapi.RequireEnv(auth.EnvDev)).Post("/jobs/{id}/playbacks", s.createPlayback)
+			r.Get("/playbacks", s.listPlaybacks)
+			r.Get("/playbacks/{id}", s.getPlayback)
+			r.With(authapi.RequireEnv(auth.EnvDev)).Delete("/playbacks/{id}", s.cancelPlayback)
+		})
 
 		// Создание, удаление и перезапуск — с правами окружения dev, как в v1;
 		// удаление и перезапуск дополнительно — только владелец или admin.
@@ -88,6 +114,8 @@ func (s *Server) Router() http.Handler {
 			r.Get("/", s.getInstance)
 			r.Get("/logs", s.instanceLogs)
 			r.Get("/health", s.instanceHealth)
+			r.Get("/progress", s.workloadProgress)
+			r.Get("/info", s.proxyGetInfo)
 			r.Group(func(r chi.Router) {
 				r.Use(authapi.RequireEnv(auth.EnvDev))
 				r.Delete("/", s.deleteInstance)
@@ -119,6 +147,7 @@ func (s *Server) Router() http.Handler {
 			r.Get("/", s.getJob)
 			r.Get("/logs", s.jobLogs)
 			r.Get("/files", s.jobFiles)
+			r.Get("/progress", s.workloadProgress)
 			r.With(authapi.RequireEnv(auth.EnvDev)).Post("/stop", s.stopJob)
 			r.With(authapi.RequireEnv(auth.EnvDev)).Delete("/", s.deleteJob)
 		})

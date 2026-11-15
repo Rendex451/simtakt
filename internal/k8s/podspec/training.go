@@ -15,6 +15,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/utils/ptr"
 )
 
@@ -38,9 +39,19 @@ var (
 	gpuUUIDPattern    = regexp.MustCompile(`^GPU-[A-Za-z0-9-]+$`)
 )
 
-// Training описывает один запуск; command передаётся в Kubernetes без shell.
-// Assets и Datasets — префиксы бакета assets, доступные в /data/assets.
+// SecretRef задаёт источник переменной окружения в Kubernetes Secret.
+type SecretRef struct {
+	Name string `json:"name"`
+	Key  string `json:"key"`
+}
+
+// Training описывает один запуск. Command передаётся без shell.
+// Assets и Datasets доступны в /data/assets.
 type Training struct {
+	ProjectID                       string
+	ProjectVersion                  string
+	InputSnapshot                   string
+	SecretRefs                      map[string]SecretRef
 	Namespace, ID, Name, Env, Owner string
 	Node, GPUUUID                   string
 	GPUIndex                        int
@@ -119,6 +130,20 @@ func (s Training) validate() error {
 			errs = append(errs, fmt.Errorf("invalid or reserved env key %q", k))
 		}
 	}
+	if s.ProjectVersion != "" && (!inputSnapshotPattern.MatchString(s.ProjectVersion) || !inputSnapshotPattern.MatchString(s.ProjectID)) {
+		errs = append(errs, errors.New("invalid project identity"))
+	}
+	if s.InputSnapshot != "" && !inputSnapshotPattern.MatchString(s.InputSnapshot) {
+		errs = append(errs, errors.New("invalid input snapshot"))
+	}
+	for k, ref := range s.SecretRefs {
+		if !envKeyPattern.MatchString(k) || k == "PATH" || strings.HasPrefix(k, "AURA_") || strings.HasPrefix(k, "NVIDIA_") || len(validation.IsDNS1123Subdomain(ref.Name)) > 0 || len(validation.IsConfigMapKey(ref.Key)) > 0 {
+			errs = append(errs, fmt.Errorf("invalid secret reference %s", k))
+		}
+		if _, ok := s.EnvVars[k]; ok {
+			errs = append(errs, fmt.Errorf("duplicate variable %s", k))
+		}
+	}
 	return errors.Join(errs...)
 }
 
@@ -128,10 +153,14 @@ func TrainingFetchScript(s Training) string {
 	lines := []string{
 		"set -eu",
 		"umask 022",
+		"echo 'AURA_STAGE code: downloading and verifying code archive'",
 		fmt.Sprintf("rclone copyto %s /tmp/aura-code.tar.gz", shellQuote("s3:code/"+s.CodeSHA256+".tar.gz")),
 		fmt.Sprintf("printf '%%s  /tmp/aura-code.tar.gz\\n' %s | sha256sum -c -", shellQuote(s.CodeSHA256)),
 		"tar -xzf /tmp/aura-code.tar.gz -C /workspace/code",
 		"rm -f /tmp/aura-code.tar.gz",
+	}
+	if s.ProjectVersion != "" {
+		lines = append(lines, fmt.Sprintf("rclone copyto %s /workspace/code/aura.yaml", shellQuote("s3:code/projects/"+s.ProjectVersion+"/aura.yaml")))
 	}
 	prefixes := slices.Clone(s.Assets)
 	for _, p := range s.Datasets {
@@ -139,7 +168,11 @@ func TrainingFetchScript(s Training) string {
 			prefixes = append(prefixes, p)
 		}
 	}
-	lines = append(lines, assetSyncCommands(prefixes)...)
+	if s.InputSnapshot != "" {
+		lines = append(lines, pinnedInputCommands(s.InputSnapshot)...)
+	} else {
+		lines = append(lines, assetSyncCommands(prefixes)...)
+	}
 	if s.ResumeFrom != "" {
 		lines = append(lines,
 			fmt.Sprintf("rclone copyto %s /tmp/aura-resume-complete.json", shellQuote("s3:runs/"+s.ResumeFrom+"/"+CompleteMarker)),
@@ -194,6 +227,9 @@ func TrainingJob(s Training) (*batchv1.Job, error) {
 		{Name: "PATH", Value: "/aura/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
 		{Name: "PYTHONUNBUFFERED", Value: "1"},
 	}
+	if s.ProjectVersion != "" {
+		env = append(env, corev1.EnvVar{Name: "AURA_PROJECT_ID", Value: s.ProjectID}, corev1.EnvVar{Name: "AURA_PROJECT_VERSION", Value: s.ProjectVersion})
+	}
 	if s.ResumeFrom != "" {
 		env = append(env, corev1.EnvVar{Name: "AURA_RESUME_FROM", Value: "/resume"})
 	}
@@ -212,6 +248,15 @@ func TrainingJob(s Training) (*batchv1.Job, error) {
 		} else {
 			env = append(env, v)
 		}
+	}
+	secretKeys := make([]string, 0, len(s.SecretRefs))
+	for k := range s.SecretRefs {
+		secretKeys = append(secretKeys, k)
+	}
+	sort.Strings(secretKeys)
+	for _, k := range secretKeys {
+		ref := s.SecretRefs[k]
+		env = append(env, corev1.EnvVar{Name: k, ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: ref.Name}, Key: ref.Key}}})
 	}
 	fetch := corev1.Container{
 		Name: FetchContainer, Image: s.RcloneImage, ImagePullPolicy: corev1.PullIfNotPresent,
@@ -265,7 +310,7 @@ func TrainingJob(s Training) (*batchv1.Job, error) {
 						{Name: "output", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 						{Name: "resume", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 						{Name: "assets-cache", VolumeSource: corev1.VolumeSource{HostPath: &corev1.HostPathVolumeSource{
-							Path: hostAssetsCache, Type: ptr.To(corev1.HostPathDirectoryOrCreate),
+							Path: inputCachePath(s.InputSnapshot), Type: ptr.To(corev1.HostPathDirectoryOrCreate),
 						}}},
 						{Name: "kit-cache", VolumeSource: corev1.VolumeSource{HostPath: &corev1.HostPathVolumeSource{
 							Path: hostKitCache + "/" + s.GPUUUID + "/training", Type: ptr.To(corev1.HostPathDirectoryOrCreate),

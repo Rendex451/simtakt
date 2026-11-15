@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -40,6 +41,7 @@ type Options struct {
 }
 
 type Object struct {
+	ETag         string
 	Key          string
 	Size         int64
 	LastModified time.Time
@@ -138,7 +140,7 @@ func (c *Client) Head(ctx context.Context, bucket, key string) (Object, error) {
 		}
 		return Object{}, fmt.Errorf("failed to head s3://%s/%s: %w", bucket, key, err)
 	}
-	return Object{Key: key, Size: aws.ToInt64(out.ContentLength), LastModified: aws.ToTime(out.LastModified)}, nil
+	return Object{ETag: aws.ToString(out.ETag), Key: key, Size: aws.ToInt64(out.ContentLength), LastModified: aws.ToTime(out.LastModified)}, nil
 }
 
 // List возвращает все объекты под префиксом.
@@ -155,6 +157,7 @@ func (c *Client) List(ctx context.Context, bucket, prefix string) ([]Object, err
 		}
 		for _, o := range page.Contents {
 			objs = append(objs, Object{
+				ETag:         aws.ToString(o.ETag),
 				Key:          aws.ToString(o.Key),
 				Size:         aws.ToInt64(o.Size),
 				LastModified: aws.ToTime(o.LastModified),
@@ -184,6 +187,7 @@ func (c *Client) ListDir(ctx context.Context, bucket, prefix string) ([]string, 
 		}
 		for _, o := range page.Contents {
 			objs = append(objs, Object{
+				ETag:         aws.ToString(o.ETag),
 				Key:          aws.ToString(o.Key),
 				Size:         aws.ToInt64(o.Size),
 				LastModified: aws.ToTime(o.LastModified),
@@ -234,4 +238,16 @@ func (c *Client) PresignGet(ctx context.Context, bucket, key string, ttl time.Du
 		return "", time.Time{}, fmt.Errorf("failed to presign get s3://%s/%s: %w", bucket, key, err)
 	}
 	return req.URL, time.Now().Add(ttl), nil
+}
+
+// Copy сохраняет объект с проверкой исходного ETag в отдельном ключе.
+func (c *Client) Copy(ctx context.Context, bucket, key, destinationBucket, destinationKey, etag string) error {
+	if etag == "" {
+		return errors.New("source ETag is required")
+	}
+	_, err := c.api.CopyObject(ctx, &awss3.CopyObjectInput{Bucket: aws.String(destinationBucket), Key: aws.String(destinationKey), CopySource: aws.String(url.PathEscape(bucket + "/" + key)), CopySourceIfMatch: aws.String(etag)})
+	if err != nil {
+		return fmt.Errorf("copy s3://%s/%s: %w", bucket, key, err)
+	}
+	return nil
 }

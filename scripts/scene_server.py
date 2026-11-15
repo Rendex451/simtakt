@@ -39,6 +39,7 @@ import omni.usd
 from fastapi.responses import JSONResponse
 from omni.services.core import main as svc
 from omni.services.core.routers import ServiceAPIRouter  # Импортируем класс роутера
+
 from pydantic import BaseModel
 
 # ─── Инициализация роутера ───────────────────────────────────────────────────
@@ -346,6 +347,7 @@ async def info():
     ctx = omni.usd.get_context()
     return {
         "hostname": platform.node(),
+        "scene_server_sha256": SCENE_SERVER_SHA256,
         "isaac_sim": "5.1.0",
         "stage": ctx.get_stage_url(),
         "snapshot_id": SNAPSHOT_ID,
@@ -418,21 +420,17 @@ async def stream_reset():
 
 # ─── Запуск ───────────────────────────────────────────────────────────────────
 
-def _fingerprint():
-    """
-    Отпечаток этого файла. Менеджер печатает такой же при инжекте скрипта в
-    контейнер, поэтому по логам видно, какая версия исполняется внутри
-    Isaac Sim: инстанс монтирует каталог скриптов с ноды, и содержимое там
-    может отличаться от того, что лежит у менеджера.
-    """
+def _fingerprint(length=12):
+    """SHA-256 исходного файла для диагностики версии загруженного скрипта."""
     try:
         with open(__file__, "rb") as f:
-            return hashlib.sha256(f.read()).hexdigest()[:12]
+            return hashlib.sha256(f.read()).hexdigest()[:length]
     except Exception:  # noqa: BLE001
         return "unknown"
 
 
-print(f"[scene_server] Starting, script sha256={_fingerprint()}")
+SCENE_SERVER_SHA256 = _fingerprint(64)
+print(f"[scene_server] Starting, script sha256={SCENE_SERVER_SHA256[:12]}")
 print("[scene_server] Registering omni.services endpoints...")
 
 # Роутер регистрируем ДО восстановления снапшота: иначе любая ошибка загрузки

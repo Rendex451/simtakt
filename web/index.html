@@ -206,10 +206,37 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
   </div>
 
   <div class="tabs">
+    <button class="tab" id="tab-projects" onclick="switchTab('projects')">Projects</button>
     <button class="tab active" id="tab-instances" onclick="switchTab('instances')">Instances</button>
     <button class="tab" id="tab-jobs" onclick="switchTab('jobs')">Jobs</button>
     <button class="tab" id="tab-snapshots" onclick="switchTab('snapshots')">Snapshots</button>
     <button class="tab" id="tab-users" onclick="switchTab('users')" style="display:none">Users</button>
+  </div>
+
+  <div id="panel-projects" class="panel">
+    <div class="section-hdr"><span class="section-title">Projects</span><button class="btn btn-sm" onclick="loadProjects()">Refresh</button></div>
+    <div class="card">
+      <div class="form-grid">
+        <div class="form-field"><label>New project name</label><input id="project-name" placeholder="cartpole" maxlength="49"/></div>
+        <div class="form-field"><label>Create project</label><div class="actions"><button class="btn btn-primary btn-sm" id="project-template-btn" onclick="createProject(true)">From Cartpole template</button><button class="btn btn-sm" id="project-empty-btn" onclick="createProject(false)">Empty project</button></div></div>
+        <div class="form-field"><label>Project</label><select id="project-select" onchange="selectProject()"></select></div>
+        <div class="form-field"><label>Saved version</label><select id="project-version" onchange="selectProjectVersion()"></select></div>
+      </div>
+      <div id="project-version-info" class="meta"></div>
+      <div class="form-grid" style="margin-top:14px">
+        <div class="form-field full"><label>Training command</label><input id="project-command" onchange="updateProjectConfiguration()" placeholder="python train.py --headless --num_envs 512 --iterations 300"/></div>
+        <div class="form-field"><label>Seed</label><input id="project-seed" type="number" min="0" max="2147483647" onchange="updateProjectConfiguration()"/></div>
+        <div class="form-field"><label>Asset prefixes</label><textarea id="project-assets" onchange="updateProjectConfiguration()" placeholder="One prefix per line"></textarea></div>
+        <div class="form-field full"><details><summary>Advanced configuration (aura.yaml)</summary><textarea id="project-manifest" rows="18" style="width:100%;min-height:300px;font-family:var(--font-mono)" onchange="readProjectConfiguration()" placeholder="Upload an archive with aura.yaml or enter YAML/JSON here."></textarea></details></div>
+        <div class="form-field full"><label>Code archive (.tar.gz, up to 100 MiB)</label><input type="file" id="project-code" accept=".gz,.tgz"/><div class="hint">Select an archive to update code. Without an archive, the selected version's code is reused.</div></div>
+      </div>
+      <div class="actions"><button class="btn btn-sm" onclick="browseProjectAssets('')">Browse assets</button><button class="btn btn-primary btn-sm" id="project-save-btn" onclick="saveProjectVersion()">Save new version</button><button class="btn btn-primary btn-sm" id="project-launch-btn" onclick="openProjectLaunch()">Train selected version</button><button class="btn btn-sm" onclick="downloadProjectCode()">Download code</button></div>
+      <div id="project-status" role="status" style="margin-top:12px;white-space:pre-wrap"></div>
+    </div>
+    <div class="section-hdr"><span class="section-title">Policy playback</span></div>
+    <div id="project-playbacks" class="grid"></div>
+    <div class="section-hdr"><span class="section-title">Build diagnostics</span><button class="btn btn-sm" onclick="loadDiagnostics()">Refresh diagnostics</button></div>
+    <pre id="project-diagnostics" class="logbox" style="white-space:pre-wrap">Open diagnostics to see deployed versions.</pre>
   </div>
 
   <!-- INSTANCES -->
@@ -399,6 +426,8 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
 <div class="modal-bg" id="logs-modal">
   <div class="modal wide">
     <div class="modal-title"><span id="logs-icon"></span>Logs — <span id="logs-name" style="font-family:var(--font-mono);font-size:13px"></span></div>
+    <div class="modal-field"><label>Container</label><select id="logs-container" onchange="reloadLogs()"></select></div>
+    <pre id="logs-progress" class="meta" style="white-space:pre-wrap"></pre>
     <div class="logbox" id="logs-box">Loading…</div>
     <div class="modal-actions">
       <button class="btn btn-sm" onclick="reloadLogs()">Refresh</button>
@@ -425,6 +454,34 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
     </div>
   </div>
 </div>
+
+<div class="modal-bg" id="project-launch-modal"><div class="modal wide">
+  <div class="modal-title">Train project version</div>
+  <div class="form-grid">
+    <div class="form-field"><label>Run name</label><input id="pr-name" maxlength="49"/></div>
+    <div class="form-field"><label>Environment</label><select id="pr-env"><option value="dev">dev</option><option value="prod">prod (admin)</option></select></div>
+    <div class="form-field"><label>Node</label><select id="pr-node" onchange="onNodeChange('pr')"></select></div>
+    <div class="form-field"><label>GPU</label><select id="pr-gpu"></select></div>
+    <div class="form-field full"><label>Continue from training run</label><select id="pr-resume"></select></div>
+  </div>
+  <div id="pr-summary" class="meta" style="white-space:pre-wrap"></div>
+  <div class="modal-actions"><button class="btn btn-sm" onclick="closeModal('project-launch-modal')">Cancel</button><button class="btn btn-primary btn-sm" id="pr-submit" onclick="launchProjectVersion()">Start training</button></div>
+</div></div>
+<div class="modal-bg" id="project-assets-modal"><div class="modal wide">
+  <div class="modal-title">Project assets</div>
+  <div class="modal-field"><label>Prefix / search within this folder</label><input id="project-asset-prefix"/><button class="btn btn-sm" onclick="browseProjectAssets(document.getElementById('project-asset-prefix').value)">Open prefix</button></div>
+  <div class="modal-field"><label>Filter displayed names</label><input id="project-asset-filter" oninput="renderProjectAssets()"/></div>
+  <div id="project-asset-list" style="max-height:360px;overflow:auto"></div>
+  <div class="modal-actions"><button class="btn btn-sm" onclick="closeModal('project-assets-modal')">Done</button></div>
+</div></div>
+<div class="modal-bg" id="playback-modal"><div class="modal wide">
+  <div class="modal-title">View trained policy in simulator</div>
+  <div class="modal-field"><label>Training save</label><select id="playback-checkpoint"></select></div>
+  <div class="modal-field"><label>Session</label><select id="playback-instance"><option value="">New session</option></select></div>
+  <label class="chk"><input type="checkbox" id="playback-replace"/>Allow replacing the scene in the selected existing session</label>
+  <div id="playback-message" role="status" style="margin-top:12px"></div>
+  <div class="modal-actions"><button class="btn btn-sm" onclick="closeModal('playback-modal')">Cancel</button><button class="btn btn-primary btn-sm" id="playback-submit" onclick="submitPlayback()">View in simulator</button></div>
+</div></div>
 
 <script>
 "use strict";
@@ -642,6 +699,7 @@ function showApp(){
   poll=setInterval(function(){
     if(state.tab==='instances')refreshAll(true);
     if(state.tab==='jobs')loadJobs(true);
+    if(state.tab==='projects')loadPlaybacks();
   },5000);
 }
 function fillEnvSelect(id){
@@ -877,11 +935,11 @@ async function confirmAction(){
 var currentLogsPath=null;
 function openLogs(k){var i=state.instances[k];if(i)showLogs('/instances/'+i.id,i.name+' · '+i.id);}
 function openJobLogs(id){var j=jobById(id);showLogs('/jobs/'+id,j?j.name+' · '+id:id);}
-function showLogs(path,name){currentLogsPath=path;document.getElementById('logs-name').textContent=name;openModal('logs-modal');reloadLogs();}
+function showLogs(path,name){currentLogsPath=path;document.getElementById('logs-container').innerHTML=(path.startsWith('/jobs/')?['train','fetch','upload']:['isaac-sim','fetch','sync']).map(function(c){return '<option>'+c+'</option>';}).join('');loadWorkloadProgress(path);document.getElementById('logs-name').textContent=name;openModal('logs-modal');reloadLogs();}
 async function reloadLogs(){
   var box=document.getElementById('logs-box');box.textContent='Loading…';
   try{
-    var res=await api(currentLogsPath+'/logs?tail=300');
+    var res=await api(currentLogsPath+'/logs?tail=300&container='+encodeURIComponent(document.getElementById('logs-container').value));
     if(!res.ok){box.textContent=await errText(res);return;}
     var t=await res.text();box.textContent=t.trim()||'(empty)';box.scrollTop=box.scrollHeight;
   }catch(e){box.textContent='Failed to load logs: '+e.message;}
@@ -921,11 +979,15 @@ function jobCard(j){
   h+='</div><div class="meta"><span class="mono">'+esc(j.id)+'</span><span>'+esc(j.owner)+' · '+esc(j.env)+'</span><span>'+fmtTs(j.created_at)+'</span>';
   if(j.started_at)h+='<span>'+fmtDur(((j.finished_at?Date.parse(j.finished_at):Date.now())-Date.parse(j.started_at))/1000)+'</span>';
   h+='</div><div class="meta"><span class="mono">'+esc(j.image)+'</span><span>code '+esc(j.code_sha256.slice(0,12))+'</span></div>';
+  if(j.project_version)h+='<div class="meta">Project '+esc(j.project_id)+' · version '+esc(j.project_version)+' · seed '+esc(j.env_vars.SEED)+'</div>';
+  if(j.image_id)h+='<div class="meta mono">'+esc(j.image_id)+'</div>';
   if(j.resume_from)h+='<div class="meta">Resumed from '+esc(j.resume_from)+'</div>';
   if(j.reason||j.artifacts_reason)h+='<div class="meta">'+esc([j.reason,j.artifacts_reason].filter(Boolean).join(' · '))+'</div>';
   h+='</div><div class="actions"><button class="btn btn-sm" onclick="openJobLogs(\''+j.id+'\')"'+(j.resources_deleted?' disabled':'')+'>Logs</button>';
   h+='<button class="btn btn-sm" onclick="openJobFiles(\''+j.id+'\')">Files</button>';
   if(active)h+='<button class="btn btn-sm btn-danger" onclick="askStopJob(\''+j.id+'\')"'+(!manage||j.stop_requested?' disabled':'')+'>Stop</button>';
+  if(j.project_version&&j.artifacts_status==='ready')h+='<button class="btn btn-primary btn-sm" onclick="openPlayback(\''+j.id+'\')"'+(!manage?' disabled':'')+'>View in simulator</button>';
+  if(j.project_version)h+='<button class="btn btn-sm" onclick="repeatProjectJob(\''+j.id+'\')">Repeat / edit parameters</button>';
   if(j.can_resume)h+='<button class="btn btn-sm" onclick="resumeJob(\''+j.id+'\')">Resume</button>';
   if(j.can_delete)h+='<button class="btn btn-sm btn-danger" onclick="askDeleteJob(\''+j.id+'\')"'+(manage?'':' disabled')+'>Remove resources</button>';
   return h+'</div></div></div>';
@@ -940,7 +1002,9 @@ function fillJobForm(){
   document.getElementById('j-resume').innerHTML='<option value="">—</option>'+state.jobs.filter(function(j){return j.can_resume;}).map(function(j){return '<option value="'+j.id+'">'+esc(j.name)+' · '+j.id+'</option>';}).join('');
 }
 function resumeJob(id){
-  var j=jobById(id);if(!j)return;toggleJobForm(true);
+  var j=jobById(id);if(!j)return;
+  if(j.project_version){resumeProjectJob(j);return;}
+  toggleJobForm(true);
   document.getElementById('job-form-title').textContent='Resume '+j.name+' · '+j.id;
   document.getElementById('j-name').value=j.name;
   document.getElementById('j-code').value=j.code_sha256;
@@ -1106,19 +1170,29 @@ async function doDeleteSnap(){
 }
 
 /* ---------- ui helpers ---------- */
-function switchTab(name){
+function switchTab(name, reload){
   state.tab=name;
-  ['instances','jobs','snapshots','users'].forEach(function(t){
+  ['projects','instances','jobs','snapshots','users'].forEach(function(t){
     document.getElementById('tab-'+t).classList.toggle('active',name===t);
     document.getElementById('panel-'+t).classList.toggle('active',name===t);
   });
+  if(name==='projects'&&reload!==false)loadProjects();
   if(name==='jobs')loadJobs();
   if(name==='snapshots')loadSnapshots();
   if(name==='users')loadUsers();
 }
 function openModal(id){document.getElementById(id).classList.add('open');}
 function closeModal(id){document.getElementById(id).classList.remove('open');}
-function copyText(t){navigator.clipboard&&navigator.clipboard.writeText(t);toast('Copied: '+t);}
+async function copyText(t){
+  try{
+    if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(t);}
+    else{
+      var field=document.createElement('textarea');field.value=t;field.style.position='fixed';field.style.opacity='0';document.body.appendChild(field);field.select();
+      var copied=document.execCommand('copy');field.remove();if(!copied)throw new Error('Copy unavailable');
+    }
+    toast('Copied: '+t);
+  }catch(e){window.prompt('Copy this value',t);}
+}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 document.querySelectorAll('.modal-bg').forEach(function(m){m.addEventListener('click',function(e){if(e.target===m)m.classList.remove('open');});});
 document.addEventListener('keydown',function(e){if(e.key==='Escape')document.querySelectorAll('.modal-bg.open').forEach(function(m){m.classList.remove('open');});});
@@ -1147,5 +1221,6 @@ document.getElementById('key-icon').innerHTML=ic('key',14);
 /* ---------- boot ---------- */
 if(token())showApp();
 </script>
+<script src="projects.js"></script>
 </body>
 </html>

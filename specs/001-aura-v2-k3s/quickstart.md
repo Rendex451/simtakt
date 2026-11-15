@@ -235,3 +235,104 @@ for run in "$ID" "$RESUME_ID"; do
   done
 done
 ```
+
+## Фазы 6–7 — проекты и просмотр обученной политики
+
+### Обновление приложения на служебной ноде
+
+Команды выполняются из каталога `aura-mngr` с исходным кодом нужного локального коммита.
+
+```bash
+BUILD_TAG="phase67-$(git rev-parse --short HEAD)"
+docker build -t "aura-manager:${BUILD_TAG}" .
+docker save "aura-manager:${BUILD_TAG}" | sudo k3s ctr images import -
+kubectl apply -k deploy/k8s/
+kubectl -n aura set image deployment/aura-manager "manager=aura-manager:${BUILD_TAG}"
+kubectl -n aura rollout status deployment/aura-manager --timeout=180s
+kubectl -n aura logs deployment/aura-manager --tail=100
+```
+
+Образ должен находиться в containerd служебной ноды, на которой запускается менеджер.
+Миграция `0005_projects` применяется при старте менеджера. Операции просмотра создают
+новые сессии с актуальным `scene_server.py` из ConfigMap.
+
+Проверка доступности GUI проектов из пользовательской сети
+
+```bash
+AURA_URL=http://100.120.128.101:30080
+curl -fsS "${AURA_URL}/ui/projects.js" | head -n 5
+```
+
+### Приёмка через GUI
+
+1. Войти под пользователем с доступом к dev. Открыть Projects.
+2. Указать имя `cartpole-check` и нажать From Cartpole template. AURA создаёт проект,
+   сохраняет код и конфигурацию, копирует входные файлы в закреплённую версию.
+   Требуются два NVIDIA-префикса из `examples/jobs/cartpole/aura.yaml`.
+3. Проверить версию, SHA-256 кода и количество входных файлов. В поле Training command
+   для короткого прогона установить `--num_envs 128 --iterations 20`. Указать Seed и
+   нажать Save new version. Для оценки качества политики использовать больше итераций.
+4. Открыть Browse assets, пройти по префиксам, проверить поиск по именам текущего
+   каталога и добавление префикса в конфигурацию. Изменение конфигурации применяется
+   через Save new version.
+5. Нажать Train selected version, выбрать автоматическое размещение либо ноду/GPU.
+   После запуска открыть Jobs, проверить связь с проектом и версией, seed и image ID
+   после появления основного контейнера.
+6. Открыть Logs. Проверить этапы и время подготовки, переключить Container на fetch,
+   затем на train. Лог fetch содержит этапы загрузки кода и закреплённых входов.
+7. Дождаться завершения процесса и Files: ready. Через Files скачать `model_final.pt`,
+   `policy.json`, `policy-manifest.json` и доступный `evaluation.json`.
+8. Нажать View in simulator. Выбрать `model_final.pt` и New session. В Projects
+   дождаться running в карточке Policy playback. При ошибке открыть Session logs.
+9. Нажать Copy stream address и подключиться по этому адресу в Isaac Sim Streaming
+   Client. Проверить движение Cartpole и управление обученной политикой. Медиа-доступ
+   к IP пода требует маршрута NetBird к сети подов.
+10. Проверить Stop and remove session. Дождаться cancelled и удаления сессии из Instances.
+11. Повторить просмотр в новой сессии. Для проверки существующей сессии нажать
+    Keep session and release operation и выбрать сохранённую сессию
+    с теми же закреплёнными входами. Разрешить замену сцены флажком в форме.
+12. В Jobs нажать Resume и запустить продолжение на другой GPU/ноде с прежней версией
+    кода. Проверить `resume_from`, связь с проектом и получение нового сохранения.
+13. В Projects нажать Refresh diagnostics. Проверить хеш GUI, версии возможностей,
+    настроенные образы и фактические image ID контейнеров.
+
+Сессии просмотра имеют собственные ресурсы. Неудачную подготовку можно очистить кнопкой
+Stop and remove session. Для сессии, выбранной пользователем, Release playback operation
+освобождает связь с операцией, управление самой сессией остаётся во вкладке Instances.
+
+### Сценарии отказов и восстановления
+
+- Указать отсутствующий обязательный файл в Advanced configuration и сохранить версию.
+  Проверить сообщение с путём файла и отсутствие нового обучения/GPU-резерва.
+- Указать отсутствующий Python entrypoint. Проверить отказ публикации версии.
+- Изменить рабочую конфигурацию и опубликовать новую версию. Проверить неизменность
+  параметров прежнего запуска через Repeat / edit parameters и выбор прежней версии.
+- Перезапустить менеджер во время подготовки сессии просмотра. Проверить восстановление
+  операции и единственность созданной сессии.
+- Перезапустить менеджер после running. Проверить сохранность истории просмотра.
+- Проверить отказ просмотра для несовместимого формата политики или Isaac Sim.
+- Проверить запрет изменения проекта и остановки просмотра другим разработчиком.
+
+Если сетевой сбой прерывает передачу Python-скрипта и сервер не сохранил его run ID,
+операция сообщает о прерывании. Пользователь проверяет логи, очищает созданную сессию
+и создаёт новую операцию просмотра.
+
+### Сбор диагностических данных
+
+После входа можно использовать JWT из ответа `/auth/login`. Токен задаётся в `AURA_TOKEN`.
+
+```bash
+curl -fsS -H "Authorization: Bearer ${AURA_TOKEN}" "${AURA_URL}/diagnostics"
+curl -fsS -H "Authorization: Bearer ${AURA_TOKEN}" "${AURA_URL}/projects"
+curl -fsS -H "Authorization: Bearer ${AURA_TOKEN}" "${AURA_URL}/playbacks"
+kubectl -n aura get pods -o wide
+kubectl -n aura logs deployment/aura-manager --tail=200
+```
+
+Для проблемного job или инстанса сохранить ответы `/jobs/<id>`, `/jobs/<id>/progress`,
+`/instances/<id>`, `/instances/<id>/progress` и логи контейнеров fetch и train/isaac-sim.
+`/instances/<id>/info` возвращает версию Isaac Sim и хеш скрипта, загруженного процессом.
+
+Образ в конфигурации может задаваться тегом либо immutable digest. Наблюдаемый image ID
+сохраняется в истории обучения. Для повторов с фиксированным образом администратор
+указывает образ с digest в конфигурации проекта.

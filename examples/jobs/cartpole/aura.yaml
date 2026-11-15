@@ -1,0 +1,14 @@
+schema_version: 1
+name: cartpole
+sim_version: 5.1.0
+playback_adapter: cartpole-rsl-rl-v1
+seed: 42
+command: [python, train.py, --headless, --device, 'cuda:0', --num_envs, '512', --iterations, '300']
+env_vars: {}
+secret_refs: {}
+assets:
+  - nvidia/isaac/5.1/Isaac/IsaacLab/Robots/Classic/Cartpole/
+  - nvidia/isaac/5.1/Isaac/Environments/Grid/
+datasets: []
+required_files:
+  - nvidia/isaac/5.1/Isaac/IsaacLab/Robots/Classic/Cartpole/cartpole.usd

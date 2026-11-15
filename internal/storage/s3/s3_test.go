@@ -243,3 +243,53 @@ func TestRoundTrip(t *testing.T) {
 	}
 	_, _ = c.api.DeleteBucket(ctx, &awss3.DeleteBucketInput{Bucket: aws.String(bucket)})
 }
+
+func TestConditionalInputCopy(t *testing.T) {
+	endpoint := os.Getenv("S3_TEST_ENDPOINT")
+	if endpoint == "" {
+		t.Skip("set S3_TEST_ENDPOINT to run S3 tests")
+	}
+	ctx := context.Background()
+	c, err := New(Options{Endpoint: endpoint, AccessKey: "ak", SecretKey: "sk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bucket := fmt.Sprintf("aura-copy-%d", time.Now().UnixNano())
+	if _, err := c.api.CreateBucket(ctx, &awss3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for _, key := range []string{"asset.usda", "pinned.usda", "stale.usda"} {
+			_ = c.Delete(ctx, bucket, key)
+		}
+		_, _ = c.api.DeleteBucket(ctx, &awss3.DeleteBucketInput{Bucket: aws.String(bucket)})
+	})
+	if err := c.Put(ctx, bucket, "asset.usda", strings.NewReader("first"), 5); err != nil {
+		t.Fatal(err)
+	}
+	source, err := c.Head(ctx, bucket, "asset.usda")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source.ETag == "" {
+		t.Fatal("missing ETag")
+	}
+	if err := c.Copy(ctx, bucket, "asset.usda", bucket, "pinned.usda", source.ETag); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Put(ctx, bucket, "asset.usda", strings.NewReader("other"), 5); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Copy(ctx, bucket, "asset.usda", bucket, "stale.usda", source.ETag); err == nil {
+		t.Fatal("stale source ETag was accepted")
+	}
+	r, err := c.Get(ctx, bucket, "pinned.usda")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	b, err := io.ReadAll(r)
+	if err != nil || string(b) != "first" {
+		t.Fatalf("%q %v", b, err)
+	}
+}

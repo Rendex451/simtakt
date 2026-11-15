@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"aura-mngr/internal/k8s/podspec"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,40 +19,47 @@ var (
 )
 
 // Job хранит спецификацию запуска, его историю и намерения операций.
+type SecretRef = podspec.SecretRef
+
 type Job struct {
-	ID               string            `json:"id"`
-	Name             string            `json:"name"`
-	Owner            string            `json:"owner"`
-	Env              string            `json:"env"`
-	Image            string            `json:"image"`
-	CodeSHA256       string            `json:"code_sha256"`
-	Command          []string          `json:"command"`
-	EnvVars          map[string]string `json:"env_vars"`
-	Assets           []string          `json:"assets"`
-	Datasets         []string          `json:"datasets"`
-	ResumeFrom       string            `json:"resume_from"`
-	Node             string            `json:"node_id"`
-	GPUUUID          string            `json:"gpu_uuid"`
-	GPUIndex         int               `json:"-"`
-	Status           string            `json:"status"`
-	ExitCode         *int32            `json:"exit_code"`
-	OOMKilled        bool              `json:"oom_killed"`
-	CreatedAt        time.Time         `json:"created_at"`
-	StartedAt        *time.Time        `json:"started_at"`
-	FinishedAt       *time.Time        `json:"finished_at"`
-	Reason           string            `json:"reason"`
-	ArtifactsStatus  string            `json:"artifacts_status"`
-	ArtifactsReason  string            `json:"artifacts_reason"`
-	StopRequested    bool              `json:"stop_requested"`
-	GraceSeconds     int64             `json:"stop_grace_seconds"`
-	ResourcesDeleted bool              `json:"resources_deleted"`
-	K8sName          string            `json:"-"`
-	JobUID           string            `json:"-"`
-	PodName          string            `json:"-"`
-	PodUID           string            `json:"-"`
-	Submitted        bool              `json:"-"`
-	DeleteRequested  bool              `json:"-"`
-	Finalized        bool              `json:"-"`
+	SecretRefs       map[string]SecretRef `json:"secret_refs"`
+	ProjectID        string               `json:"project_id"`
+	ProjectVersion   string               `json:"project_version"`
+	InputSnapshot    string               `json:"input_snapshot"`
+	ImageID          string               `json:"image_id"`
+	ID               string               `json:"id"`
+	Name             string               `json:"name"`
+	Owner            string               `json:"owner"`
+	Env              string               `json:"env"`
+	Image            string               `json:"image"`
+	CodeSHA256       string               `json:"code_sha256"`
+	Command          []string             `json:"command"`
+	EnvVars          map[string]string    `json:"env_vars"`
+	Assets           []string             `json:"assets"`
+	Datasets         []string             `json:"datasets"`
+	ResumeFrom       string               `json:"resume_from"`
+	Node             string               `json:"node_id"`
+	GPUUUID          string               `json:"gpu_uuid"`
+	GPUIndex         int                  `json:"-"`
+	Status           string               `json:"status"`
+	ExitCode         *int32               `json:"exit_code"`
+	OOMKilled        bool                 `json:"oom_killed"`
+	CreatedAt        time.Time            `json:"created_at"`
+	StartedAt        *time.Time           `json:"started_at"`
+	FinishedAt       *time.Time           `json:"finished_at"`
+	Reason           string               `json:"reason"`
+	ArtifactsStatus  string               `json:"artifacts_status"`
+	ArtifactsReason  string               `json:"artifacts_reason"`
+	StopRequested    bool                 `json:"stop_requested"`
+	GraceSeconds     int64                `json:"stop_grace_seconds"`
+	ResourcesDeleted bool                 `json:"resources_deleted"`
+	K8sName          string               `json:"-"`
+	JobUID           string               `json:"-"`
+	PodName          string               `json:"-"`
+	PodUID           string               `json:"-"`
+	Submitted        bool                 `json:"-"`
+	DeleteRequested  bool                 `json:"-"`
+	Finalized        bool                 `json:"-"`
 }
 
 type Jobs struct{ pool *pgxpool.Pool }
@@ -61,7 +69,7 @@ func NewJobs(pool *pgxpool.Pool) *Jobs { return &Jobs{pool: pool} }
 const jobColumns = `id,name,owner,env,image,code_sha256,command,env_vars,assets,datasets,
 COALESCE(resume_from,''),node,gpu_uuid,gpu_index,status,exit_code,oom_killed,created_at,started_at,finished_at,
 k8s_name,job_uid,pod_name,pod_uid,submitted,stop_requested,stop_grace_seconds,delete_requested,
-resources_deleted,finalized,reason,artifacts_status,artifacts_reason`
+resources_deleted,finalized,reason,artifacts_status,artifacts_reason,COALESCE(project_id,''),COALESCE(project_version,''),input_snapshot,image_id,secret_refs`
 
 func scanJob(row pgx.Row) (Job, error) {
 	var j Job
@@ -69,7 +77,7 @@ func scanJob(row pgx.Row) (Job, error) {
 	err := row.Scan(&j.ID, &j.Name, &j.Owner, &j.Env, &j.Image, &j.CodeSHA256, &command, &env, &assets, &datasets,
 		&j.ResumeFrom, &j.Node, &j.GPUUUID, &j.GPUIndex, &j.Status, &j.ExitCode, &j.OOMKilled, &j.CreatedAt, &j.StartedAt, &j.FinishedAt,
 		&j.K8sName, &j.JobUID, &j.PodName, &j.PodUID, &j.Submitted, &j.StopRequested, &j.GraceSeconds, &j.DeleteRequested,
-		&j.ResourcesDeleted, &j.Finalized, &j.Reason, &j.ArtifactsStatus, &j.ArtifactsReason)
+		&j.ResourcesDeleted, &j.Finalized, &j.Reason, &j.ArtifactsStatus, &j.ArtifactsReason, &j.ProjectID, &j.ProjectVersion, &j.InputSnapshot, &j.ImageID, &j.SecretRefs)
 	if err != nil {
 		return j, err
 	}
@@ -85,6 +93,13 @@ func scanJob(row pgx.Row) (Job, error) {
 }
 
 func (r *Jobs) Create(ctx context.Context, j Job) error {
+	secrets, err := json.Marshal(j.SecretRefs)
+	if err != nil {
+		return err
+	}
+	if j.SecretRefs == nil {
+		secrets = []byte("{}")
+	}
 	command, err := json.Marshal(j.Command)
 	if err != nil {
 		return err
@@ -102,9 +117,9 @@ func (r *Jobs) Create(ctx context.Context, j Job) error {
 	assets, _ := json.Marshal(j.Assets)
 	datasets, _ := json.Marshal(j.Datasets)
 	_, err = r.pool.Exec(ctx, `INSERT INTO jobs
-		(id,name,owner,env,image,code_sha256,command,env_vars,assets,datasets,resume_from,node,gpu_uuid,gpu_index,status,created_at,k8s_name,stop_grace_seconds)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
-		j.ID, j.Name, j.Owner, j.Env, j.Image, j.CodeSHA256, command, env, assets, datasets, nullable(j.ResumeFrom), j.Node, j.GPUUUID, j.GPUIndex, j.Status, j.CreatedAt, j.K8sName, j.GraceSeconds)
+		(id,name,owner,env,image,code_sha256,command,env_vars,assets,datasets,resume_from,node,gpu_uuid,gpu_index,status,created_at,k8s_name,stop_grace_seconds,project_id,project_version,input_snapshot,secret_refs)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+		j.ID, j.Name, j.Owner, j.Env, j.Image, j.CodeSHA256, command, env, assets, datasets, nullable(j.ResumeFrom), j.Node, j.GPUUUID, j.GPUIndex, j.Status, j.CreatedAt, j.K8sName, j.GraceSeconds, nullable(j.ProjectID), nullable(j.ProjectVersion), j.InputSnapshot, secrets)
 	if p, ok := errors.AsType[*pgconn.PgError](err); ok && p.Code == "23505" {
 		return fmt.Errorf("%w: %s", ErrJobExists, j.ID)
 	}
@@ -115,9 +130,9 @@ func (r *Jobs) Create(ctx context.Context, j Job) error {
 func (r *Jobs) Save(ctx context.Context, j Job) error {
 	tag, err := r.pool.Exec(ctx, `UPDATE jobs SET status=$2,exit_code=$3,oom_killed=$4,started_at=$5,finished_at=$6,
 		job_uid=$7,pod_name=$8,pod_uid=$9,submitted=$10,stop_requested=$11,stop_grace_seconds=$12,
-		delete_requested=$13,resources_deleted=$14,finalized=$15,reason=$16,artifacts_status=$17,artifacts_reason=$18 WHERE id=$1`,
+		delete_requested=$13,resources_deleted=$14,finalized=$15,reason=$16,artifacts_status=$17,artifacts_reason=$18,image_id=$19 WHERE id=$1`,
 		j.ID, j.Status, j.ExitCode, j.OOMKilled, j.StartedAt, j.FinishedAt, j.JobUID, j.PodName, j.PodUID, j.Submitted, j.StopRequested, j.GraceSeconds,
-		j.DeleteRequested, j.ResourcesDeleted, j.Finalized, j.Reason, j.ArtifactsStatus, j.ArtifactsReason)
+		j.DeleteRequested, j.ResourcesDeleted, j.Finalized, j.Reason, j.ArtifactsStatus, j.ArtifactsReason, j.ImageID)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrJobNotFound
 	}

@@ -118,12 +118,19 @@ func (s *Service) Proxy(ctx context.Context, id, method, path string, body []byt
 
 // Logs — последние tail строк лога Isaac Sim из Kubernetes API (FR-010).
 func (s *Service) Logs(ctx context.Context, id string, tail int64) (io.ReadCloser, error) {
+	return s.LogsContainer(ctx, id, tail, podspec.SessionContainer)
+}
+
+func (s *Service) LogsContainer(ctx context.Context, id string, tail int64, container string) (io.ReadCloser, error) {
 	p, err := s.Pod(id)
 	if err != nil {
 		return nil, err
 	}
+	if container != podspec.SessionContainer && container != podspec.FetchContainer && container != podspec.SyncContainer {
+		return nil, ErrInvalid
+	}
 	return s.kube.CoreV1().Pods(p.Namespace).GetLogs(p.Name, &corev1.PodLogOptions{
-		Container: podspec.SessionContainer,
+		Container: container,
 		TailLines: &tail,
 	}).Stream(ctx)
 }

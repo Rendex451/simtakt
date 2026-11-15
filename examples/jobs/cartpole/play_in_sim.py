@@ -1,4 +1,4 @@
-"""Запускается в Script Editor новой сессии Isaac Sim 5.1.
+"""Выполняется внутри новой сессии Isaac Sim 5.1.
 
 prepare_playback.py встраивает policy.json в POLICY. Сцена заменяется тестовым Cartpole.
 """
@@ -14,6 +14,8 @@ OBSERVATIONS = ["pole_angle", "pole_velocity", "cart_position", "cart_velocity"]
 
 
 def validate_policy(policy):
+    if policy.get("observation_normalization", "none") != "none":
+        raise ValueError("Expected actor without observation normalization")
     if policy.get("task") != "Isaac-Cartpole-Direct-v0" or policy.get("activation") != "elu":
         raise ValueError("Expected Cartpole Direct policy with ELU activation")
     if policy.get("observation_order") != OBSERVATIONS:
@@ -59,12 +61,15 @@ async def play(policy):
     import builtins
     import numpy as np
     import omni.usd
-    from pxr import PhysxSchema, Sdf, UsdLux, UsdPhysics
+    from pxr import PhysxSchema, Sdf, UsdLux, UsdPhysics, UsdUtils
     from isaacsim.core.api import World
     from isaacsim.core.prims import SingleArticulation
     from isaacsim.core.utils.stage import add_reference_to_stage
     from isaacsim.core.utils.viewports import set_camera_view
 
+    _, _, unresolved = UsdUtils.ComputeAllDependencies(ASSET)
+    if unresolved:
+        raise FileNotFoundError("Unresolved Cartpole USD dependencies: " + ", ".join(map(str, unresolved)))
     old = World.instance()
     if old is not None:
         await old.stop_async()
@@ -73,7 +78,7 @@ async def play(policy):
     world = World(stage_units_in_meters=1.0, physics_dt=1 / 120, rendering_dt=1 / 60)
     await world.initialize_simulation_context_async()
     stage = omni.usd.get_context().get_stage()
-    world.scene.add_default_ground_plane()
+    create_ground(stage)
     light = UsdLux.DomeLight.Define(stage, "/World/Light")
     light.CreateIntensityAttr(2000.0)
     add_reference_to_stage(ASSET, "/World/Cartpole")
@@ -100,7 +105,7 @@ async def play(policy):
     cart = robot.get_dof_index("slider_to_cart")
     pole = robot.get_dof_index("cart_to_pole")
     state = {"step": 0, "force": 0.0, "seconds": 0.0, "episodes": 0}
-    rng = np.random.default_rng(42)
+    rng = np.random.default_rng(policy.get("seed", 42))
 
     def reset_episode():
         positions = np.zeros(robot.num_dof)
@@ -134,6 +139,22 @@ async def play(policy):
     builtins.AURA_CARTPOLE = {"world": world, "robot": robot, "state": state}
     await world.play_async()
     print("[cartpole] trained policy is running; press Pause to pause playback")
+
+
+def create_ground(stage):
+    """Статический пол строится без поиска каталога или загрузки USD-ассетов."""
+    from pxr import UsdGeom, UsdPhysics
+
+    ground = UsdGeom.Mesh.Define(stage, "/World/Ground")
+    ground.CreatePointsAttr([(-100.0, -100.0, 0.0), (100.0, -100.0, 0.0),
+                             (100.0, 100.0, 0.0), (-100.0, 100.0, 0.0)])
+    ground.CreateFaceVertexCountsAttr([4])
+    ground.CreateFaceVertexIndicesAttr([0, 1, 2, 3])
+    ground.CreateSubdivisionSchemeAttr("none")
+    ground.CreateDisplayColorAttr([(0.3, 0.3, 0.3)])
+    ground.CreateExtentAttr([(-100.0, -100.0, 0.0), (100.0, 100.0, 0.0)])
+    UsdPhysics.CollisionAPI.Apply(ground.GetPrim())
+    return ground
 
 
 if __name__ == "__main__":

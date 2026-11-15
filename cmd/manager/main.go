@@ -16,12 +16,14 @@ import (
 	"aura-mngr/internal/config"
 	"aura-mngr/internal/gpu"
 	"aura-mngr/internal/k8s"
+	"aura-mngr/internal/k8s/podspec"
 	"aura-mngr/internal/logger"
 	"aura-mngr/internal/repository"
 	"aura-mngr/internal/service/asset"
 	"aura-mngr/internal/service/auth"
 	"aura-mngr/internal/service/instance"
 	"aura-mngr/internal/service/job"
+	"aura-mngr/internal/service/project"
 	"aura-mngr/internal/service/snapshot"
 	"aura-mngr/internal/storage/s3"
 	"aura-mngr/pkg/placement"
@@ -175,7 +177,21 @@ func main() {
 	}
 	snapshots := snapshot.New(instances, k8s.NewExecutor(restCfg, kube), store, snapshotRepo, repository.NewEvents(pool),
 		snapshot.Config{Namespace: cfg.Namespace, IsaacSimVersion: cfg.IsaacSimVersion})
+	projects := project.New(repository.NewProjects(pool), store, jobs, cfg.IsaacLabImage)
+	playbacks := project.NewPlayback(projects, instances, k8s.NewExecutor(restCfg, kube), cfg.IsaacSimVersion, cfg.IsaacSimImage)
+	go playbacks.Run(ctx)
 	srv := api.NewServer(api.Deps{
+		Projects: projects, Playbacks: playbacks, Pods: kubeCache.Pods(),
+		Diagnostics: func() any {
+			pods, _ := kubeCache.Pods().List(labels.Everything())
+			containers := []map[string]any{}
+			for _, p := range pods {
+				for _, cs := range append(p.Status.InitContainerStatuses, p.Status.ContainerStatuses...) {
+					containers = append(containers, map[string]any{"pod": p.Name, "kind": p.Labels[podspec.LabelKind], "id": p.Labels[podspec.LabelID], "container": cs.Name, "image": cs.Image, "image_id": cs.ImageID, "ready": cs.Ready})
+				}
+			}
+			return map[string]any{"isaac_sim_image": cfg.IsaacSimImage, "isaac_lab_image": cfg.IsaacLabImage, "isaac_sim_version": cfg.IsaacSimVersion, "containers": containers}
+		},
 		Auth:      authSvc,
 		Nodes:     kubeCache.Nodes(),
 		GPUs:      allocator,

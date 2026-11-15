@@ -54,19 +54,25 @@ type Actor struct {
 	Admin    bool
 }
 type Config struct{ Namespace, IsaacLabImage, RcloneImage string }
+type SecretRef = repository.SecretRef
+
 type CreateRequest struct {
-	Name         string            `json:"name"`
-	Env          string            `json:"env"`
-	Image        string            `json:"image"`
-	CodeSHA256   string            `json:"code_sha256"`
-	Command      []string          `json:"command"`
-	EnvVars      map[string]string `json:"env_vars"`
-	Assets       []string          `json:"assets"`
-	Datasets     []string          `json:"datasets"`
-	NodeID       string            `json:"node_id"`
-	GPUID        string            `json:"gpu_id"`
-	ResumeFrom   string            `json:"resume_from"`
-	GraceSeconds int64             `json:"stop_grace_seconds"`
+	ProjectID      string               `json:"-"`
+	ProjectVersion string               `json:"-"`
+	InputSnapshot  string               `json:"-"`
+	SecretRefs     map[string]SecretRef `json:"-"`
+	Name           string               `json:"name"`
+	Env            string               `json:"env"`
+	Image          string               `json:"image"`
+	CodeSHA256     string               `json:"code_sha256"`
+	Command        []string             `json:"command"`
+	EnvVars        map[string]string    `json:"env_vars"`
+	Assets         []string             `json:"assets"`
+	Datasets       []string             `json:"datasets"`
+	NodeID         string               `json:"node_id"`
+	GPUID          string               `json:"gpu_id"`
+	ResumeFrom     string               `json:"resume_from"`
+	GraceSeconds   int64                `json:"stop_grace_seconds"`
 }
 type File struct {
 	Key       string `json:"key"`
@@ -97,7 +103,7 @@ func New(kube kubernetes.Interface, records Records, alloc Allocator, assets Ass
 func (s *Service) training(j repository.Job) podspec.Training {
 	return podspec.Training{Namespace: s.cfg.Namespace, ID: j.ID, Name: j.Name, Env: j.Env, Owner: j.Owner,
 		Node: j.Node, GPUUUID: j.GPUUUID, GPUIndex: j.GPUIndex, Image: j.Image, RcloneImage: s.cfg.RcloneImage,
-		CodeSHA256: j.CodeSHA256, Command: j.Command, EnvVars: j.EnvVars, Assets: j.Assets, Datasets: j.Datasets,
+		ProjectID: j.ProjectID, ProjectVersion: j.ProjectVersion, InputSnapshot: j.InputSnapshot, SecretRefs: j.SecretRefs, CodeSHA256: j.CodeSHA256, Command: j.Command, EnvVars: j.EnvVars, Assets: j.Assets, Datasets: j.Datasets,
 		ResumeFrom: j.ResumeFrom, GraceSeconds: j.GraceSeconds, CreatedAt: j.CreatedAt}
 }
 func reservation(j repository.Job) gpu.Reservation {
@@ -121,7 +127,7 @@ func (s *Service) Validate(req CreateRequest, a Actor) error {
 		req.Image = s.cfg.IsaacLabImage
 	}
 	j := repository.Job{ID: "00000000", Name: req.Name, Owner: a.Username, Env: req.Env, Image: req.Image, CodeSHA256: strings.Repeat("0", 64), Node: "validation", GPUUUID: "GPU-validation",
-		Command: req.Command, EnvVars: req.EnvVars, Assets: req.Assets, Datasets: req.Datasets, ResumeFrom: req.ResumeFrom, GraceSeconds: req.GraceSeconds}
+		ProjectID: req.ProjectID, ProjectVersion: req.ProjectVersion, InputSnapshot: req.InputSnapshot, SecretRefs: req.SecretRefs, Command: req.Command, EnvVars: req.EnvVars, Assets: req.Assets, Datasets: req.Datasets, ResumeFrom: req.ResumeFrom, GraceSeconds: req.GraceSeconds}
 	if j.ID == req.ResumeFrom {
 		j.ID = "ffffffff"
 	}
@@ -141,7 +147,11 @@ func (s *Service) Create(ctx context.Context, req CreateRequest, a Actor) (repos
 	if err := s.code.Exists(ctx, req.CodeSHA256); err != nil {
 		return repository.Job{}, err
 	}
-	if err := s.assets.CheckPrefixes(ctx, append(slices.Clone(req.Assets), req.Datasets...)); err != nil {
+	if req.InputSnapshot == "" {
+		if err := s.assets.CheckPrefixes(ctx, append(slices.Clone(req.Assets), req.Datasets...)); err != nil {
+			return repository.Job{}, err
+		}
+	} else if _, err := s.store.Head(ctx, s3.BucketCode, "inputs/"+req.InputSnapshot+"/.aura-inputs.json"); err != nil {
 		return repository.Job{}, err
 	}
 	if req.ResumeFrom != "" {
@@ -192,7 +202,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest, a Actor) (repos
 			}
 			return repository.Job{}, err
 		}
-		j := repository.Job{ID: id, Name: req.Name, Owner: a.Username, Env: req.Env, Image: req.Image, CodeSHA256: req.CodeSHA256, Command: slices.Clone(req.Command), EnvVars: req.EnvVars,
+		j := repository.Job{ProjectID: req.ProjectID, ProjectVersion: req.ProjectVersion, InputSnapshot: req.InputSnapshot, SecretRefs: req.SecretRefs, ID: id, Name: req.Name, Owner: a.Username, Env: req.Env, Image: req.Image, CodeSHA256: req.CodeSHA256, Command: slices.Clone(req.Command), EnvVars: req.EnvVars,
 			Assets: req.Assets, Datasets: req.Datasets, ResumeFrom: req.ResumeFrom, Node: r.Node, GPUUUID: r.GPUUUID, GPUIndex: r.GPUIndex, Status: Creating, CreatedAt: time.Now().UTC(), GraceSeconds: req.GraceSeconds,
 			K8sName: podspec.TrainingJobName(req.Name, id), ArtifactsStatus: ArtifactsPending}
 		if err := s.records.Create(ctx, j); err != nil {
@@ -279,6 +289,12 @@ func (s *Service) Delete(ctx context.Context, id string, a Actor) error {
 }
 
 func (s *Service) Logs(ctx context.Context, id string, tail int64, follow bool) (io.ReadCloser, error) {
+	return s.LogsContainer(ctx, id, tail, follow, podspec.TrainContainer)
+}
+func (s *Service) LogsContainer(ctx context.Context, id string, tail int64, follow bool, container string) (io.ReadCloser, error) {
+	if container != podspec.TrainContainer && container != podspec.FetchContainer && container != podspec.UploadContainer {
+		return nil, ErrInvalid
+	}
 	j, err := s.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -296,7 +312,7 @@ func (s *Service) Logs(ctx context.Context, id string, tail int64, follow bool) 
 	if string(p.UID) != j.PodUID {
 		return nil, fmt.Errorf("%w: job pod identity changed", ErrConflict)
 	}
-	return s.kube.CoreV1().Pods(s.cfg.Namespace).GetLogs(j.PodName, &corev1.PodLogOptions{Container: podspec.TrainContainer, TailLines: &tail, Follow: follow}).Stream(ctx)
+	return s.kube.CoreV1().Pods(s.cfg.Namespace).GetLogs(j.PodName, &corev1.PodLogOptions{Container: container, TailLines: &tail, Follow: follow}).Stream(ctx)
 }
 
 func (s *Service) Files(ctx context.Context, id string) ([]File, error) {
@@ -469,6 +485,13 @@ func (s *Service) reconcile(ctx context.Context, id string) error {
 	if p != nil {
 		j.PodName = p.Name
 		j.PodUID = string(p.UID)
+	}
+	if p != nil {
+		for _, cs := range p.Status.ContainerStatuses {
+			if cs.Name == podspec.TrainContainer && cs.ImageID != "" {
+				j.ImageID = cs.ImageID
+			}
+		}
 	}
 	if !j.Submitted && kjob == nil && p == nil && !j.StopRequested && !j.DeleteRequested && !IsTerminal(j.Status) {
 		built, err := podspec.TrainingJob(s.training(j))
@@ -656,4 +679,12 @@ func (s *Service) removeFinalizer(ctx context.Context, p *corev1.Pod) error {
 		return nil
 	}
 	return err
+}
+
+// CheckArtifacts проверяет готовность и идентичность финальной выгрузки.
+func (s *Service) CheckArtifacts(ctx context.Context, j repository.Job) error {
+	if !IsTerminal(j.Status) || j.ArtifactsStatus != ArtifactsReady {
+		return fmt.Errorf("%w: artifacts are not ready", ErrConflict)
+	}
+	return s.checkMarker(ctx, j)
 }

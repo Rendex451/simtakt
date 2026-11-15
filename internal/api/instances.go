@@ -192,7 +192,20 @@ func (s *Server) instanceLogs(w http.ResponseWriter, r *http.Request) {
 		}
 		tail = n
 	}
-	logs, err := s.instances.Logs(r.Context(), chi.URLParam(r, "id"), tail)
+	var logs io.ReadCloser
+	var err error
+	if container := r.URL.Query().Get("container"); container != "" {
+		source, ok := s.instances.(interface {
+			LogsContainer(context.Context, string, int64, string) (io.ReadCloser, error)
+		})
+		if !ok {
+			response.Error(w, "container logs unavailable", 501)
+			return
+		}
+		logs, err = source.LogsContainer(r.Context(), chi.URLParam(r, "id"), tail, container)
+	} else {
+		logs, err = s.instances.Logs(r.Context(), chi.URLParam(r, "id"), tail)
+	}
 	if err != nil {
 		instanceError(w, "logs", err)
 		return

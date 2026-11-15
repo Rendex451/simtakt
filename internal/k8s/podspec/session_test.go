@@ -387,6 +387,7 @@ func TestFetchScript(t *testing.T) {
 		"set -eu",
 		"chown 1234:1234 /cache/kit",
 		"chown -R 1234:1234 /snapshots",
+		"echo 'AURA_STAGE assets: synchronizing asset prefixes'",
 		"flock '/cache/assets/.aura-sync.lock' rclone sync 's3:assets/g1_29dof/' '/cache/assets/g1_29dof/'",
 		"flock '/cache/assets/.aura-sync.lock' rclone sync 's3:assets/nvidia/isaac/5.1/Isaac/Robots/' '/cache/assets/nvidia/isaac/5.1/Isaac/Robots/'",
 	}, "\n")

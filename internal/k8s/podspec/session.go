@@ -52,12 +52,14 @@ const (
 
 // Session — всё, что нужно для пода инстанса.
 type Session struct {
-	Namespace string
-	ID        string
-	Name      string
-	Env       string
-	Owner     string
-	Profile   string
+	InputSnapshot  string
+	ProjectVersion string
+	Namespace      string
+	ID             string
+	Name           string
+	Env            string
+	Owner          string
+	Profile        string
 
 	Node     string
 	GPUUUID  string
@@ -76,6 +78,8 @@ type Session struct {
 	IsaacSimUID   int
 	KitCacheMode  string
 }
+
+var inputSnapshotPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 var invalidPodNameChars = regexp.MustCompile(`[^a-z0-9-]+`)
 
@@ -122,6 +126,7 @@ func FetchScript(uid int, assets []string, snapshotID string, hasScene bool) str
 		fmt.Sprintf("chown %d:%d /cache/kit", uid, uid),
 		fmt.Sprintf("chown -R %d:%d /snapshots", uid, uid),
 	}
+	lines = append(lines, "echo 'AURA_STAGE assets: synchronizing asset prefixes'")
 	lines = append(lines, assetSyncCommands(assets)...)
 	if snapshotID != "" {
 		lines = append(lines,
@@ -165,6 +170,9 @@ func labelValue(errs []error, key, value string) []error {
 // запуске, и под стартовал бы молча без карты.
 func SessionPod(s Session) (*corev1.Pod, error) {
 	var errs []error
+	if s.InputSnapshot != "" && !inputSnapshotPattern.MatchString(s.InputSnapshot) {
+		errs = append(errs, errors.New("invalid input snapshot"))
+	}
 	if s.GPUUUID == "" {
 		errs = append(errs, errors.New("gpu uuid is required"))
 	}
@@ -211,6 +219,12 @@ func SessionPod(s Session) (*corev1.Pod, error) {
 		AnnotationGPUIndex:  strconv.Itoa(s.GPUIndex),
 		AnnotationCreatedAt: s.CreatedAt.UTC().Format(time.RFC3339),
 	}
+	if s.InputSnapshot != "" {
+		annotations["aura.dev/input-snapshot"] = s.InputSnapshot
+	}
+	if s.ProjectVersion != "" {
+		annotations["aura.dev/project-version"] = s.ProjectVersion
+	}
 	args := []string{
 		fmt.Sprintf("--/exts/omni.services.transport.server.http/port=%d", SceneServerPort),
 		fmt.Sprintf("--/app/livestream/port=%d", LivestreamPort),
@@ -251,7 +265,7 @@ func SessionPod(s Session) (*corev1.Pod, error) {
 					Image:           s.RcloneImage,
 					ImagePullPolicy: corev1.PullIfNotPresent,
 					Command:         []string{"/bin/sh", "-c"},
-					Args:            []string{FetchScript(s.IsaacSimUID, s.Assets, s.SnapshotID, s.SnapshotHasScene)},
+					Args:            []string{sessionFetchScript(s)},
 					EnvFrom:         s3,
 					VolumeMounts: []corev1.VolumeMount{
 						{Name: "assets-cache", MountPath: "/cache/assets"},
@@ -317,7 +331,7 @@ func SessionPod(s Session) (*corev1.Pod, error) {
 					LocalObjectReference: corev1.LocalObjectReference{Name: SceneServerConfigMap},
 				}}},
 				{Name: "assets-cache", VolumeSource: corev1.VolumeSource{HostPath: &corev1.HostPathVolumeSource{
-					Path: hostAssetsCache, Type: ptr.To(corev1.HostPathDirectoryOrCreate),
+					Path: inputCachePath(s.InputSnapshot), Type: ptr.To(corev1.HostPathDirectoryOrCreate),
 				}}},
 				{Name: "snapshots", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 				{Name: "kit-cache", VolumeSource: corev1.VolumeSource{HostPath: &corev1.HostPathVolumeSource{
@@ -326,4 +340,25 @@ func SessionPod(s Session) (*corev1.Pod, error) {
 			},
 		},
 	}, nil
+}
+
+func inputCachePath(snapshot string) string {
+	if snapshot == "" {
+		return hostAssetsCache
+	}
+	return "/var/lib/aura/cache/project-inputs/" + snapshot
+}
+func pinnedInputCommands(snapshot string) []string {
+	return []string{
+		"echo 'AURA_STAGE inputs: downloading pinned assets and datasets'",
+		fmt.Sprintf("flock /cache/assets/.aura-sync.lock rclone sync %s /cache/assets --exclude '/.aura-sync.lock'", shellQuote("s3:code/inputs/"+snapshot)),
+		"test -s /cache/assets/.aura-inputs.json",
+	}
+}
+func sessionFetchScript(s Session) string {
+	script := FetchScript(s.IsaacSimUID, s.Assets, s.SnapshotID, s.SnapshotHasScene)
+	if s.InputSnapshot != "" {
+		script = FetchScript(s.IsaacSimUID, nil, s.SnapshotID, s.SnapshotHasScene) + "\n" + strings.Join(pinnedInputCommands(s.InputSnapshot), "\n")
+	}
+	return script
 }

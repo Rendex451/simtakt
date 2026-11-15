@@ -1,5 +1,6 @@
 """Cartpole PPO для Isaac Lab 2.3.2 / RSL-RL 3.1.2, запускается через AURA Jobs."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -56,7 +57,7 @@ def train(args, should_stop):
     cfg = parse_env_cfg(TASK, device=args.device, num_envs=args.num_envs)
     agent = load_cfg_from_registry(TASK, "rsl_rl_cfg_entry_point")
     agent.device = args.device
-    agent.seed = cfg.seed = 42
+    agent.seed = cfg.seed = int(os.environ.get("SEED", "42"))
     agent.logger = "tensorboard"
     cfg.robot_cfg.spawn.usd_path = str(Path(ASSET_ROOT) / "Isaac/IsaacLab/Robots/Classic/Cartpole/cartpole.usd")
     env = RslRlVecEnvWrapper(gym.make(TASK, cfg=cfg), clip_actions=agent.clip_actions)
@@ -92,12 +93,22 @@ def train(args, should_stop):
             for module in actor if isinstance(module, torch.nn.Linear)
         ]
         exported = {
-            "task": TASK, "activation": "elu", "layers": layers,
+            "task": TASK, "activation": "elu", "layers": layers, "seed": cfg.seed,
+            "observation_normalization": "none",
             "observation_order": ["pole_angle", "pole_velocity", "cart_position", "cart_velocity"],
             "action_scale": cfg.action_scale, "dt": cfg.sim.dt, "decimation": cfg.decimation,
             "asset_path": cfg.robot_cfg.spawn.usd_path,
         }
-        (output / "policy.json").write_text(json.dumps(exported))
+        policy_bytes = json.dumps(exported).encode("utf-8")
+        (output / "policy.json").write_bytes(policy_bytes)
+        manifest = {
+            "schema_version": 1, "adapter": "cartpole-rsl-rl-v1",
+            "observation_normalization": "none",
+            "task": TASK, "sim_version": "5.1.0",
+            "checkpoint": "model_final.pt", "policy": "policy.json",
+            "policy_sha256": hashlib.sha256(policy_bytes).hexdigest(),
+        }
+        (output / "policy-manifest.json").write_text(json.dumps(manifest, indent=2))
         if not interrupted:
             policy = runner.get_inference_policy(device=args.device)
             env.unwrapped.reset()
