@@ -109,3 +109,13 @@
 | `snapshots` | `<id>/scene.usd`, `<id>/config.json` | Контейнер синхронизации инстанса |
 | `code` | `<sha256>.tar.gz` | Менеджер |
 | `runs` | `<job-id>/...` | Sidecar обучения |
+
+## Проекты и проверка политик
+
+`projects` хранит id, name, owner, created_at. `project_versions` хранит id,
+project_id, code_sha256, manifest, input_snapshot, inputs и created_at.
+Версии доступны только для вставки. `jobs` дополнительно сохраняет project_id,
+project_version, input_snapshot и наблюдаемый image_id.
+`playbacks` хранит id, job_id, project_version, checkpoint, instance_id,
+created_instance, owner, status, reason, script_run_id и created_at.
+Состояние подготовки восстанавливается по этим полям.
