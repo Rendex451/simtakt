@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>Isaac Sim Manager</title>
+<title>SimTakt</title>
 <style>
 :root{
   --font-sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
@@ -173,19 +173,20 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
 .spin{width:14px;height:14px;border:2px solid var(--color-border-secondary);border-top-color:var(--color-text-primary);border-radius:50%;display:inline-block;animation:spin .7s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 </style>
+<link rel="stylesheet" href="simtakt.css"/>
 </head>
 <body>
 
 <!-- LOGIN -->
 <div id="login-view" class="login-wrap">
   <div class="login-card">
-    <h1><span id="login-icon"></span>Isaac Sim Manager</h1>
+    <h1><span id="login-icon"></span>SimTakt</h1>
     <p>Sign in with your manager credentials.</p>
     <form id="login-form" onsubmit="doLogin(event)">
-      <div class="login-field"><label>Username</label><input type="text" id="login-user" autocomplete="username" value="admin" autofocus/></div>
-      <div class="login-field"><label>Password</label><input type="password" id="login-pass" autocomplete="current-password"/></div>
+      <div class="login-field"><label for="login-user">Username</label><input type="text" id="login-user" autocomplete="username" value="admin" autofocus/></div>
+      <div class="login-field"><label for="login-pass">Password</label><input type="password" id="login-pass" autocomplete="current-password"/></div>
       <div id="adv-box" style="display:none">
-        <div class="login-field"><label>API base URL (leave empty if served by the manager)</label><input type="text" id="login-api" placeholder="http://10.8.0.8:8080"/></div>
+        <div class="login-field"><label for="login-api">API base URL (leave empty if served by the manager)</label><input type="text" id="login-api" placeholder="http://10.8.0.8:8080"/></div>
       </div>
       <span class="adv-toggle" onclick="toggleAdv()">Advanced</span>
       <div style="margin-top:14px"><button type="submit" class="btn btn-primary" style="width:100%;justify-content:center" id="login-btn">Sign in</button></div>
@@ -196,107 +197,119 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
 
 <!-- APP -->
 <div id="app-view" class="wrap" style="display:none">
-  <div class="hdr">
-    <span class="hdr-title"><span id="hdr-icon"></span>Isaac Sim Manager</span>
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>SimTakt</div>
+    <nav class="tabs" aria-label="Основная навигация">
+      <button class="tab active" id="tab-instances" onclick="switchTab('instances')">Сессии</button>
+      <button class="tab" id="tab-projects" onclick="switchTab('projects')">Проекты</button>
+      <button class="tab" id="tab-jobs" onclick="switchTab('jobs')">Запуски</button>
+      <button class="tab" id="tab-assets" onclick="switchTab('assets')">Ассеты</button>
+      <button class="tab" id="tab-snapshots" onclick="switchTab('snapshots')">Снапшоты</button>
+      <button class="tab" id="tab-nodes" onclick="switchTab('nodes')">Узлы и GPU</button>
+      <button class="tab" id="tab-users" onclick="switchTab('users')" hidden>Пользователи</button>
+    </nav>
+  </aside>
+  <main class="workspace">
+  <header class="hdr">
+    <span id="section-path"></span>
     <div class="hdr-right">
       <span class="conn"><span class="dot" id="conn-dot"></span><span id="conn-host">API</span></span>
       <span class="who"><b id="who-name"></b><span id="who-role"></span></span>
-      <button class="btn btn-sm" onclick="logout()" title="Sign out"><span id="logout-icon"></span></button>
+      <button class="btn btn-sm" onclick="logout()" aria-label="Выйти" title="Выйти"><span id="logout-icon"></span></button>
     </div>
-  </div>
-
-  <div class="tabs">
-    <button class="tab" id="tab-projects" onclick="switchTab('projects')">Projects</button>
-    <button class="tab active" id="tab-instances" onclick="switchTab('instances')">Instances</button>
-    <button class="tab" id="tab-jobs" onclick="switchTab('jobs')">Jobs</button>
-    <button class="tab" id="tab-snapshots" onclick="switchTab('snapshots')">Snapshots</button>
-    <button class="tab" id="tab-users" onclick="switchTab('users')" style="display:none">Users</button>
-  </div>
-
+  </header>
+  <div class="workspace-body">
   <div id="panel-projects" class="panel">
-    <div class="section-hdr"><span class="section-title">Projects</span><button class="btn btn-sm" onclick="loadProjects()">Refresh</button></div>
+    <div class="section-hdr"><h1>Проекты</h1><button class="btn btn-sm" onclick="loadProjects()">Refresh</button></div>
     <div class="card">
       <div class="form-grid">
-        <div class="form-field"><label>New project name</label><input id="project-name" placeholder="cartpole" maxlength="49"/></div>
-        <div class="form-field"><label>Create project</label><div class="actions"><button class="btn btn-primary btn-sm" id="project-template-btn" onclick="createProject(true)">From Cartpole template</button><button class="btn btn-sm" id="project-empty-btn" onclick="createProject(false)">Empty project</button></div></div>
-        <div class="form-field"><label>Project</label><select id="project-select" onchange="selectProject()"></select></div>
-        <div class="form-field"><label>Saved version</label><select id="project-version" onchange="selectProjectVersion()"></select></div>
+        <div class="form-field"><label for="project-name">Название проекта</label><input id="project-name" placeholder="cartpole" maxlength="49"/></div>
+        <div class="form-field"><label>Create project</label><div class="actions"><button class="btn btn-primary btn-sm" id="project-template-btn" onclick="createProject(true)">Из шаблона Cartpole</button><button class="btn btn-sm" id="project-empty-btn" onclick="createProject(false)">Пустой проект</button></div></div>
+        <div class="form-field"><label for="project-select">Project</label><select id="project-select" onchange="selectProject()"></select></div>
+        <div class="form-field"><label for="project-version">Сохранённая версия</label><select id="project-version" onchange="selectProjectVersion()"></select></div>
       </div>
       <div id="project-version-info" class="meta"></div>
       <div class="form-grid" style="margin-top:14px">
-        <div class="form-field full"><label>Training command</label><input id="project-command" onchange="updateProjectConfiguration()" placeholder="python train.py --headless --num_envs 512 --iterations 300"/></div>
-        <div class="form-field"><label>Seed</label><input id="project-seed" type="number" min="0" max="2147483647" onchange="updateProjectConfiguration()"/></div>
-        <div class="form-field"><label>Asset prefixes</label><textarea id="project-assets" onchange="updateProjectConfiguration()" placeholder="One prefix per line"></textarea></div>
+        <div class="form-field full"><label for="project-command">Команда обучения</label><input id="project-command" onchange="updateProjectConfiguration()" placeholder="python train.py --headless --num_envs 512 --iterations 300"/></div>
+        <div class="form-field"><label for="project-seed">Seed</label><input id="project-seed" type="number" min="0" max="2147483647" onchange="updateProjectConfiguration()"/></div>
+        <div class="form-field"><label for="project-assets">Каталоги ассетов</label><textarea id="project-assets" onchange="updateProjectConfiguration()" placeholder="One prefix per line"></textarea></div>
         <div class="form-field full"><details><summary>Advanced configuration (aura.yaml)</summary><textarea id="project-manifest" rows="18" style="width:100%;min-height:300px;font-family:var(--font-mono)" onchange="readProjectConfiguration()" placeholder="Upload an archive with aura.yaml or enter YAML/JSON here."></textarea></details></div>
-        <div class="form-field full"><label>Code archive (.tar.gz, up to 100 MiB)</label><input type="file" id="project-code" accept=".gz,.tgz"/><div class="hint">Select an archive to update code. Without an archive, the selected version's code is reused.</div></div>
+        <div class="form-field full"><label for="project-code">Code archive (.tar.gz, up to 100 MiB)</label><input type="file" id="project-code" accept=".gz,.tgz"/><div class="hint">Select an archive to update code. Without an archive, the selected version's code is reused.</div></div>
       </div>
-      <div class="actions"><button class="btn btn-sm" onclick="browseProjectAssets('')">Browse assets</button><button class="btn btn-primary btn-sm" id="project-save-btn" onclick="saveProjectVersion()">Save new version</button><button class="btn btn-primary btn-sm" id="project-launch-btn" onclick="openProjectLaunch()">Train selected version</button><button class="btn btn-sm" onclick="downloadProjectCode()">Download code</button></div>
+      <div class="actions"><button class="btn btn-sm" onclick="browseProjectAssets('')">Выбрать ассеты</button><button class="btn btn-primary btn-sm" id="project-save-btn" onclick="saveProjectVersion()">Сохранить новую версию</button><button class="btn btn-primary btn-sm" id="project-launch-btn" onclick="openProjectLaunch()">Запустить обучение</button><button class="btn btn-sm" onclick="downloadProjectCode()">Скачать код</button></div>
       <div id="project-status" role="status" style="margin-top:12px;white-space:pre-wrap"></div>
     </div>
-    <div class="section-hdr"><span class="section-title">Policy playback</span></div>
-    <div id="project-playbacks" class="grid"></div>
-    <div class="section-hdr"><span class="section-title">Build diagnostics</span><button class="btn btn-sm" onclick="loadDiagnostics()">Refresh diagnostics</button></div>
+    <div class="section-hdr"><h2>История запусков проекта</h2></div>
+    <div id="project-runs"></div>
+    <div class="section-hdr"><span class="section-title">Диагностика сборки</span><button class="btn btn-sm" onclick="loadDiagnostics()">Обновить диагностику</button></div>
     <pre id="project-diagnostics" class="logbox" style="white-space:pre-wrap">Open diagnostics to see deployed versions.</pre>
   </div>
 
   <!-- INSTANCES -->
   <div id="panel-instances" class="panel active">
     <div class="section-hdr">
-      <span class="section-title">Instances across nodes</span>
-      <div style="display:flex;gap:8px;align-items:center">
-        <button class="btn btn-sm" onclick="refreshAll()" title="Refresh"><span id="refresh-icon"></span></button>
-        <button class="btn btn-primary btn-sm" onclick="toggleCreate()"><span id="plus-icon"></span>New instance</button>
+      <h1>Сессии Isaac Sim</h1>
+      <div class="actions">
+        <button class="btn btn-sm" onclick="refreshAll()" aria-label="Обновить"><span id="refresh-icon"></span></button>
+        <button class="btn btn-primary" onclick="toggleCreate()"><span id="plus-icon"></span>Запустить Isaac Sim</button>
       </div>
     </div>
-
-    <div id="create-form" class="create-form" style="display:none">
-      <div class="form-title">Create instance</div>
+    <form id="create-form" class="card create-form session-form" style="display:none" onsubmit="event.preventDefault();createInstance()">
+      <h2>Новая сессия Isaac Sim</h2>
       <div class="form-grid">
-        <div class="form-field"><label>Name</label><input type="text" id="f-name" placeholder="e.g. alice"/></div>
-        <div class="form-field"><label>Environment</label><select id="f-env"></select></div>
-        <div class="form-field"><label>Node (machine)</label><select id="f-node" onchange="onNodeChange('f')"></select></div>
-        <div class="form-field"><label>GPU</label><select id="f-gpu"></select></div>
-        <div class="form-field"><label>Asset prefixes (one per line or comma-separated)</label><textarea id="f-assets" placeholder="g1_29dof/&#10;warehouse/"></textarea></div>
-        <div class="form-field"><label>Restart</label><select id="f-restart"><option value="on-failure">on failure</option><option value="always">always</option></select></div>
+        <div class="form-field full"><label for="f-name">Название (по желанию)</label><input id="f-name" maxlength="49" placeholder="camera-debug"/></div>
+        <div class="form-field full"><label for="f-snapshot">Начальная сцена</label><select id="f-snapshot"><option value="">Пустая сцена</option></select></div>
       </div>
+      <details id="f-options">
+        <summary>Размещение и ассеты</summary>
+        <div class="form-grid">
+          <div class="form-field"><label for="f-env">Окружение</label><select id="f-env"></select></div>
+          <div class="form-field"><label for="f-restart">Перезапуск</label><select id="f-restart"><option value="">По умолчанию</option><option value="on-failure">При сбое</option><option value="always">Всегда</option></select></div>
+          <div class="form-field"><label for="f-node">Узел</label><select id="f-node" onchange="onNodeChange('f')"></select></div>
+          <div class="form-field"><label for="f-gpu">GPU</label><select id="f-gpu"></select></div>
+          <div class="form-field full"><label for="f-assets">Дополнительные каталоги ассетов</label><textarea id="f-assets" placeholder="Один путь на строку"></textarea><button type="button" class="btn btn-sm" onclick="browseProjectAssets('', 'f-assets')">Выбрать в хранилище</button></div>
+        </div>
+      </details>
       <div class="form-end">
-        <span id="create-status" style="font-size:12px;color:var(--color-text-secondary);margin-right:auto"></span>
-        <button class="btn btn-sm" onclick="toggleCreate()">Cancel</button>
-        <button class="btn btn-primary btn-sm" id="create-btn" onclick="createInstance()"><span id="play-icon"></span>Launch</button>
+        <span id="create-status" role="status"></span>
+        <button type="button" class="btn" onclick="toggleCreate(false)">Отмена</button>
+        <button type="submit" class="btn btn-primary" id="create-btn"><span id="play-icon"></span>Запустить сессию</button>
       </div>
-    </div>
-
+    </form>
+    <section id="session-detail" hidden></section>
     <div id="instances-list"></div>
   </div>
 
   <!-- JOBS -->
   <div id="panel-jobs" class="panel">
+    <section id="run-detail" hidden></section>
+    <div id="run-list-view">
     <div class="section-hdr">
-      <span class="section-title">Jobs across nodes</span>
+      <h1>Запуски обучения</h1>
       <div style="display:flex;gap:8px;align-items:center">
         <button class="btn btn-sm" onclick="loadJobs()" title="Refresh"><span id="refresh-icon4"></span></button>
-        <button class="btn btn-primary btn-sm" onclick="toggleJobForm()"><span id="plus-icon2"></span>New job</button>
+        <button class="btn btn-primary btn-sm" onclick="toggleJobForm()"><span id="plus-icon2"></span>Запуск из архива</button>
       </div>
     </div>
 
     <div id="job-form" class="create-form" style="display:none">
       <div class="form-title" id="job-form-title">Create job</div>
       <div class="form-grid">
-        <div class="form-field"><label>Name</label><input type="text" id="j-name" placeholder="e.g. cartpole"/></div>
-        <div class="form-field"><label>Code archive (.tar.gz, up to 100 MiB)</label><input type="file" id="j-archive" accept=".gz,.tgz"/></div>
-        <div class="form-field"><label>Existing code SHA-256 (optional with archive)</label><input type="text" id="j-code" placeholder="64 lowercase hex characters"/></div>
-        <div class="form-field full"><label>Command</label><input type="text" id="j-cmd" placeholder="python train.py --headless" style="font-family:var(--font-mono)"/>
+        <div class="form-field"><label for="j-name">Name</label><input type="text" id="j-name" placeholder="e.g. cartpole"/></div>
+        <div class="form-field"><label for="j-archive">Code archive (.tar.gz, up to 100 MiB)</label><input type="file" id="j-archive" accept=".gz,.tgz"/></div>
+        <div class="form-field"><label for="j-code">Existing code SHA-256 (optional with archive)</label><input type="text" id="j-code" placeholder="64 lowercase hex characters"/></div>
+        <div class="form-field full"><label for="j-cmd">Command</label><input type="text" id="j-cmd" placeholder="python train.py --headless" style="font-family:var(--font-mono)"/>
           <div class="hint">Complete command line, no shell. Quote arguments with spaces: "a b".</div></div>
-        <div class="form-field full"><label>Environment (optional)</label><textarea id="j-env" placeholder="MAX_ITERATIONS=100&#10;NUM_ENVS=1024"></textarea>
+        <div class="form-field full"><label for="j-env">Environment (optional)</label><textarea id="j-env" placeholder="MAX_ITERATIONS=100&#10;NUM_ENVS=1024"></textarea>
           <div class="hint">One KEY=VALUE per line. AURA_*, NVIDIA_* and PATH are set by AURA.</div></div>
-        <div class="form-field"><label>Node (machine)</label><select id="j-node" onchange="onNodeChange('j')"></select></div>
-        <div class="form-field"><label>GPU</label><select id="j-gpu"></select></div>
-        <div class="form-field"><label>Resume from job (optional)</label><select id="j-resume"></select></div>
-        <div class="form-field"><label>Environment</label><select id="j-run-env"><option value="dev">dev</option><option value="prod">prod (admin)</option></select></div>
-        <div class="form-field"><label>Asset prefixes (one per line or comma-separated)</label><textarea id="j-assets" placeholder="nvidia/isaac/5.1/Isaac/Environments/Grid/"></textarea></div>
-        <div class="form-field"><label>Dataset prefixes (one per line or comma-separated)</label><textarea id="j-datasets"></textarea></div>
-        <div class="form-field"><label>Stop grace, seconds (train and upload)</label><input type="number" min="1" max="900" id="j-grace" placeholder="120"/></div>
-        <div class="form-field" id="j-image-field"><label>Image (admin, optional)</label><input type="text" id="j-image" placeholder="default job image"/></div>
+        <div class="form-field"><label for="j-node">Node (machine)</label><select id="j-node" onchange="onNodeChange('j')"></select></div>
+        <div class="form-field"><label for="j-gpu">GPU</label><select id="j-gpu"></select></div>
+        <div class="form-field"><label for="j-resume">Resume from job (optional)</label><select id="j-resume"></select></div>
+        <div class="form-field"><label for="j-run-env">Environment</label><select id="j-run-env"><option value="dev">dev</option><option value="prod">prod (admin)</option></select></div>
+        <div class="form-field"><label for="j-assets">Asset prefixes (one per line or comma-separated)</label><textarea id="j-assets" placeholder="nvidia/isaac/5.1/Isaac/Environments/Grid/"></textarea></div>
+        <div class="form-field"><label for="j-datasets">Dataset prefixes (one per line or comma-separated)</label><textarea id="j-datasets"></textarea></div>
+        <div class="form-field"><label for="j-grace">Stop grace, seconds (train and upload)</label><input type="number" min="1" max="900" id="j-grace" placeholder="120"/></div>
+        <div class="form-field" id="j-image-field"><label for="j-image">Image (admin, optional)</label><input type="text" id="j-image" placeholder="default job image"/></div>
       </div>
       <div class="form-end">
         <span id="job-status" style="font-size:12px;color:var(--color-text-secondary);margin-right:auto"></span>
@@ -316,12 +329,28 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
     </div>
 
     <div id="jobs-list"></div>
+    </div>
   </div>
+
+  <section id="panel-assets" class="panel">
+    <div class="section-hdr"><h1>Ассеты</h1><button class="btn" onclick="loadAssetCatalog('')">Корневой каталог</button></div>
+    <div class="card" id="asset-catalog"></div>
+    <form class="card asset-form" onsubmit="event.preventDefault();uploadAsset()">
+      <h2>Загрузить файл</h2>
+      <div class="form-field"><label for="asset-file">Файл</label><input type="file" id="asset-file" required/></div>
+      <button class="btn btn-primary" type="submit" id="asset-upload">Загрузить в текущий каталог</button>
+      <p class="meta" id="asset-upload-status" role="status"></p>
+    </form>
+  </section>
+  <section id="panel-nodes" class="panel">
+    <div class="section-hdr"><h1>Узлы и GPU</h1><button class="btn" onclick="refreshAll()">Обновить</button></div>
+    <div id="gpu-nodes"></div>
+  </section>
 
   <!-- SNAPSHOTS -->
   <div id="panel-snapshots" class="panel">
     <div class="section-hdr">
-      <span class="section-title">Saved snapshots</span>
+      <h1>Снапшоты</h1>
       <button class="btn btn-sm" onclick="loadSnapshots()" title="Refresh"><span id="refresh-icon2"></span></button>
     </div>
     <div id="snapshots-list"></div>
@@ -330,7 +359,7 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
   <!-- USERS -->
   <div id="panel-users" class="panel">
     <div class="section-hdr">
-      <span class="section-title">Users</span>
+      <h1>Пользователи</h1>
       <button class="btn btn-sm" onclick="loadUsers()" title="Refresh"><span id="refresh-icon3"></span></button>
     </div>
     <div id="users-list"></div>
@@ -338,13 +367,13 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
     <div class="create-form" id="user-form">
       <div class="form-title">Create user</div>
       <div class="form-grid">
-        <div class="form-field"><label>Username</label><input type="text" id="u-user" placeholder="e.g. alice" autocomplete="off"/></div>
-        <div class="form-field"><label>Password</label><input type="password" id="u-pass" autocomplete="new-password"/></div>
-        <div class="form-field"><label>Role</label><select id="u-role">
+        <div class="form-field"><label for="u-user">Username</label><input type="text" id="u-user" placeholder="e.g. alice" autocomplete="off"/></div>
+        <div class="form-field"><label for="u-pass">Password</label><input type="password" id="u-pass" autocomplete="new-password"/></div>
+        <div class="form-field"><label for="u-role">Role</label><select id="u-role">
           <option value="developer">developer</option>
           <option value="admin">admin</option>
         </select></div>
-        <div class="form-field"><label>Environment</label><select id="u-env">
+        <div class="form-field"><label for="u-env">Environment</label><select id="u-env">
           <option value="dev">dev</option>
           <option value="prod">prod</option>
         </select></div>
@@ -358,8 +387,8 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
     <div class="create-form" id="pw-form">
       <div class="form-title">Reset password</div>
       <div class="form-grid">
-        <div class="form-field"><label>Username</label><input type="text" id="pw-user" placeholder="e.g. alice" autocomplete="off"/></div>
-        <div class="form-field"><label>New password</label><input type="password" id="pw-pass" autocomplete="new-password"/></div>
+        <div class="form-field"><label for="pw-user">Username</label><input type="text" id="pw-user" placeholder="e.g. alice" autocomplete="off"/></div>
+        <div class="form-field"><label for="pw-pass">New password</label><input type="password" id="pw-pass" autocomplete="new-password"/></div>
       </div>
       <div class="form-end">
         <span id="pw-status" style="font-size:12px;color:var(--color-text-secondary);margin-right:auto"></span>
@@ -368,33 +397,18 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
     </div>
   </div>
 </div>
+  </main>
+</div>
 
 <!-- MODALS -->
 <div class="modal-bg" id="snap-modal">
   <div class="modal">
     <div class="modal-title"><span id="snap-icon"></span>Save snapshot</div>
-    <div class="modal-field"><label>Snapshot name</label><input type="text" id="snap-name" placeholder="e.g. warehouse-v2-stable"/></div>
-    <div class="modal-field"><label>Description (optional)</label><textarea id="snap-desc" placeholder="What's notable about this state?"></textarea></div>
+    <div class="modal-field"><label for="snap-name">Snapshot name</label><input type="text" id="snap-name" placeholder="e.g. warehouse-v2-stable"/></div>
+    <div class="modal-field"><label for="snap-desc">Description (optional)</label><textarea id="snap-desc" placeholder="What's notable about this state?"></textarea></div>
     <div class="modal-actions">
       <button class="btn btn-sm" onclick="closeModal('snap-modal')">Cancel</button>
       <button class="btn btn-primary btn-sm" id="snap-save-btn" onclick="confirmSnapshot()"><span id="save-icon"></span>Save</button>
-    </div>
-  </div>
-</div>
-
-<div class="modal-bg" id="restore-modal">
-  <div class="modal">
-    <div class="modal-title"><span id="rocket-icon"></span>Launch from snapshot</div>
-    <div class="modal-note" id="restore-info"></div>
-    <div class="modal-field"><label>Instance name (optional)</label><input type="text" id="r-name"/></div>
-    <div class="form-grid">
-      <div class="modal-field"><label>Node (machine)</label><select id="r-node" onchange="onNodeChange('r')"></select></div>
-      <div class="modal-field"><label>GPU</label><select id="r-gpu"></select></div>
-    </div>
-    <div class="modal-note">Empty name, env and assets are taken from the snapshot. The scene opens on any node.</div>
-    <div class="modal-actions">
-      <button class="btn btn-sm" onclick="closeModal('restore-modal')">Cancel</button>
-      <button class="btn btn-primary btn-sm" id="restore-btn" onclick="confirmRestore()"><span id="rocket-icon2"></span>Launch</button>
     </div>
   </div>
 </div>
@@ -415,7 +429,7 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
   <div class="modal">
     <div class="modal-title"><span id="stop-icon"></span>Stop job</div>
     <div class="modal-note" id="stop-info"></div>
-    <div class="modal-field"><label>Grace period, seconds (empty — server default)</label><input type="number" min="1" max="900" id="stop-grace" placeholder="120"/></div>
+    <div class="modal-field"><label for="stop-grace">Grace period, seconds (empty — server default)</label><input type="number" min="1" max="900" id="stop-grace" placeholder="120"/></div>
     <div class="modal-actions">
       <button class="btn btn-sm" onclick="closeModal('stop-modal')">Cancel</button>
       <button class="btn btn-sm btn-danger" id="stop-btn" onclick="confirmStopJob()">Stop</button>
@@ -426,7 +440,7 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
 <div class="modal-bg" id="logs-modal">
   <div class="modal wide">
     <div class="modal-title"><span id="logs-icon"></span>Logs — <span id="logs-name" style="font-family:var(--font-mono);font-size:13px"></span></div>
-    <div class="modal-field"><label>Container</label><select id="logs-container" onchange="reloadLogs()"></select></div>
+    <div class="modal-field"><label for="logs-container">Container</label><select id="logs-container" onchange="reloadLogs()"></select></div>
     <pre id="logs-progress" class="meta" style="white-space:pre-wrap"></pre>
     <div class="logbox" id="logs-box">Loading…</div>
     <div class="modal-actions">
@@ -444,7 +458,7 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
   <div class="modal wide">
     <div class="modal-title">Run Python file — <span id="script-instance"></span></div>
     <div class="modal-note">The file runs in the current Isaac Sim session and can change its scene. Maximum 1 MiB, UTF-8. Use a test instance for playback.</div>
-    <div class="modal-field"><label>Python file</label><input type="file" id="script-file" accept=".py"/></div>
+    <div class="modal-field"><label for="script-file">Python file</label><input type="file" id="script-file" accept=".py"/></div>
     <div id="script-status" role="status"></div>
     <pre class="logbox" id="script-output" style="white-space:pre-wrap">Select a Python file.</pre>
     <div class="modal-actions">
@@ -458,26 +472,26 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
 <div class="modal-bg" id="project-launch-modal"><div class="modal wide">
   <div class="modal-title">Train project version</div>
   <div class="form-grid">
-    <div class="form-field"><label>Run name</label><input id="pr-name" maxlength="49"/></div>
-    <div class="form-field"><label>Environment</label><select id="pr-env"><option value="dev">dev</option><option value="prod">prod (admin)</option></select></div>
-    <div class="form-field"><label>Node</label><select id="pr-node" onchange="onNodeChange('pr')"></select></div>
-    <div class="form-field"><label>GPU</label><select id="pr-gpu"></select></div>
-    <div class="form-field full"><label>Continue from training run</label><select id="pr-resume"></select></div>
+    <div class="form-field"><label for="pr-name">Run name</label><input id="pr-name" maxlength="49"/></div>
+    <div class="form-field"><label for="pr-env">Environment</label><select id="pr-env"><option value="dev">dev</option><option value="prod">prod (admin)</option></select></div>
+    <div class="form-field"><label for="pr-node">Node</label><select id="pr-node" onchange="onNodeChange('pr')"></select></div>
+    <div class="form-field"><label for="pr-gpu">GPU</label><select id="pr-gpu"></select></div>
+    <div class="form-field full"><label for="pr-resume">Continue from training run</label><select id="pr-resume"></select></div>
   </div>
   <div id="pr-summary" class="meta" style="white-space:pre-wrap"></div>
   <div class="modal-actions"><button class="btn btn-sm" onclick="closeModal('project-launch-modal')">Cancel</button><button class="btn btn-primary btn-sm" id="pr-submit" onclick="launchProjectVersion()">Start training</button></div>
 </div></div>
 <div class="modal-bg" id="project-assets-modal"><div class="modal wide">
   <div class="modal-title">Project assets</div>
-  <div class="modal-field"><label>Prefix / search within this folder</label><input id="project-asset-prefix"/><button class="btn btn-sm" onclick="browseProjectAssets(document.getElementById('project-asset-prefix').value)">Open prefix</button></div>
-  <div class="modal-field"><label>Filter displayed names</label><input id="project-asset-filter" oninput="renderProjectAssets()"/></div>
+  <div class="modal-field"><label for="project-asset-prefix">Prefix / search within this folder</label><input id="project-asset-prefix"/><button class="btn btn-sm" onclick="browseProjectAssets(document.getElementById('project-asset-prefix').value)">Open prefix</button></div>
+  <div class="modal-field"><label for="project-asset-filter">Filter displayed names</label><input id="project-asset-filter" oninput="renderProjectAssets()"/></div>
   <div id="project-asset-list" style="max-height:360px;overflow:auto"></div>
   <div class="modal-actions"><button class="btn btn-sm" onclick="closeModal('project-assets-modal')">Done</button></div>
 </div></div>
 <div class="modal-bg" id="playback-modal"><div class="modal wide">
   <div class="modal-title">View trained policy in simulator</div>
-  <div class="modal-field"><label>Training save</label><select id="playback-checkpoint"></select></div>
-  <div class="modal-field"><label>Session</label><select id="playback-instance"><option value="">New session</option></select></div>
+  <div class="modal-field"><label for="playback-checkpoint">Training save</label><select id="playback-checkpoint"></select></div>
+  <div class="modal-field"><label for="playback-instance">Session</label><select id="playback-instance"><option value="">New session</option></select></div>
   <label class="chk"><input type="checkbox" id="playback-replace"/>Allow replacing the scene in the selected existing session</label>
   <div id="playback-message" role="status" style="margin-top:12px"></div>
   <div class="modal-actions"><button class="btn btn-sm" onclick="closeModal('playback-modal')">Cancel</button><button class="btn btn-primary btn-sm" id="playback-submit" onclick="submitPlayback()">View in simulator</button></div>
@@ -683,23 +697,24 @@ async function updatePassword(){
 function showApp(){
   state.role=localStorage.getItem('role');
   document.getElementById('login-view').style.display='none';
-  document.getElementById('app-view').style.display='block';
+  document.getElementById('app-view').style.display='grid';
   document.getElementById('who-name').textContent=localStorage.getItem('username')||'';
   document.getElementById('who-role').textContent='('+(state.role||'')+')';
-  document.getElementById('tab-users').style.display=(state.role==='admin')?'inline-block':'none';
+  document.getElementById('tab-users').hidden=state.role!=='admin';
   document.getElementById('tab-snapshots').style.display=FEATURES.snapshots?'inline-block':'none';
   document.getElementById('tab-jobs').style.display=FEATURES.jobs?'inline-block':'none';
   document.getElementById('j-image-field').style.display=(state.role==='admin')?'block':'none';
   var host=base()?base().replace(/^https?:\/\//,''):window.location.host;
   document.getElementById('conn-host').textContent=host;
   fillEnvSelect('f-env');
-  refreshAll();
-  if(FEATURES.snapshots)loadSnapshots();
+  renderWorkspaceRoute();
+  if (state.tab !== 'instances' && state.tab !== 'nodes') refreshAll(true);
   if(poll)clearInterval(poll);
   poll=setInterval(function(){
-    if(state.tab==='instances')refreshAll(true);
-    if(state.tab==='jobs')loadJobs(true);
-    if(state.tab==='projects')loadPlaybacks();
+    if(state.tab==='instances'||state.tab==='nodes')refreshAll(true);
+    if(state.tab==='jobs'&&!workspaceRoute().id)loadJobs(true);
+    if(state.tab==='jobs'&&workspaceRoute().id)loadRun(true);
+    if(state.tab==='projects')loadJobs(true);
   },5000);
 }
 function fillEnvSelect(id){
@@ -720,7 +735,9 @@ async function refreshAll(silent){
     if(!r[1].ok)throw new Error(await errText(r[1]));
     state.nodes=(await r[0].json())||[];
     state.instances=((await r[1].json()).instances)||[];
-    fillNodeSelect('f-node');
+    if(document.getElementById('create-form').style.display==='none')fillNodeSelect('f-node');
+    renderGpuNodes();
+    if(FEATURES.jobs)await loadPlaybacks();
     renderInstances();
   }catch(e){if(!silent)toast('Failed to load: '+e.message,true);}
 }
@@ -731,7 +748,7 @@ function fillNodeSelect(id){
   var opts='<option value="">Auto (least loaded card in cluster)</option>';
   opts+=ready.map(function(n){return '<option value="'+esc(n.name)+'">'+esc(n.name)+' ('+esc(n.address)+')</option>';}).join('');
   el.innerHTML=opts;
-  if(cur)el.value=cur;
+  if(cur&&ready.some(function(n){return n.name===cur;}))el.value=cur;
   onNodeChange(id.split('-')[0]);
 }
 function onNodeChange(prefix){
@@ -749,46 +766,12 @@ function onNodeChange(prefix){
     opts+='<option value="'+g.index+'"'+(free>0?'':' disabled')+'>GPU '+g.index+' · '+esc(g.name)+' · '+g.used_slots+'/'+g.slots+' slots</option>';
   });
   gpuSel.innerHTML=opts;
-  if(cur)gpuSel.value=cur;
+  if([...gpuSel.options].some(function(o){return o.value===cur&&!o.disabled;}))gpuSel.value=cur;
 }
 
 var STATUS_STYLE={ready:'ok',creating:'starting',fetching:'starting',starting:'starting',restarting:'starting',stopped:'stopped',failed:'error'};
 function dispStatus(i){return {k:STATUS_STYLE[i.status]||'stopped',label:i.status||'unknown'};}
 
-function renderInstances(){
-  var el=document.getElementById('instances-list');
-  if(!state.nodes.length){
-    el.innerHTML='<div class="empty">'+ic('server',24)+'No GPU nodes found. GPU nodes join the cluster with the label <b>aura.dev/gpu=true</b>.</div>';
-    return;
-  }
-  var byNode={};state.instances.forEach(function(i){(byNode[i.node_id]=byNode[i.node_id]||[]).push(i);});
-  var html='';
-  state.nodes.forEach(function(node){
-    var list=byNode[node.name]||[];
-    var status=node.ready?'online':'offline';
-    html+='<div class="node-group">';
-    html+='<div class="node-head">';
-    html+='<span class="n-name">'+ic('server',16)+esc(node.name)+'</span>';
-    html+='<span class="node-status '+status+'">'+(node.ready?'ready':'not ready')+'</span>';
-    html+='<span class="n-meta">'+esc(node.address)+' · '+list.length+' inst</span>';
-    html+='<span class="gpu-bar">'+gpuChips(node)+'</span>';
-    html+='</div>';
-    if(!list.length){
-      html+='<div class="empty" style="padding:1rem">'+(node.ready?'No instances on this node.':'Node is not ready.')+'</div>';
-    }else{
-      list.forEach(function(i){html+=instanceCard(i);});
-    }
-    html+='</div>';
-  });
-  el.innerHTML=html;
-}
-function gpuChips(node){
-  if(!node.gpus.length)return '<span class="gpu-chip">no gpus discovered</span>';
-  return node.gpus.map(function(g){
-    if(g.state!=='active')return '<span class="gpu-chip" title="'+esc(g.uuid)+'">GPU '+g.index+' · missing</span>';
-    return '<span class="gpu-chip'+(g.used_slots?' used':'')+'" title="'+esc(g.name)+' · '+esc(g.uuid)+'">GPU '+g.index+' · '+g.used_slots+'/'+g.slots+'</span>';
-  }).join('');
-}
 // Действия получают индекс в state.instances: имя с апострофом порвало бы
 // строку в атрибуте onclick.
 function instIndex(id){for(var k=0;k<state.instances.length;k++)if(state.instances[k].id===id)return k;return -1;}
@@ -801,17 +784,19 @@ function instanceCard(i){
   h+='<div style="flex:1;min-width:0">';
   h+='<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span class="pulse '+st.k+'"></span><span class="inst-name">'+esc(i.name)+'</span></div>';
   h+='<div class="badges"><span class="badge badge-'+(i.env==='prod'?'prod':'dev')+'">'+esc(i.env)+'</span><span class="badge badge-'+st.k+'">'+esc(st.label)+'</span><span class="badge badge-gpu" title="'+esc(i.gpu_uuid)+'">GPU '+esc(i.gpu_id)+'</span>'+(i.restarts?'<span class="badge badge-starting">'+i.restarts+' restarts</span>':'')+'</div>';
+  var related=playbackForSession(i.id);
+  h+='<div class="meta"><span>'+esc(i.node_id)+'</span><span>'+esc(related?'Просмотр политики':i.from_snapshot?'Снапшот '+i.from_snapshot:'Самостоятельная')+'</span></div>';
   if(i.reason)h+='<div class="meta" style="color:var(--color-text-danger,#E24B4A)">'+esc(i.reason)+'</div>';
   h+='<div class="meta">';
-  if(i.webrtc_url){
-    h+='<span title="Stream address — open in Isaac Sim WebRTC Streaming Client (click to copy)">'+ic('broadcast',13)+' <span class="lnk" onclick="copyText(state.instances['+k+'].stream_address)">'+esc(i.stream_address)+'</span></span>';
-  }else{
-    h+='<span>'+ic('broadcast',13)+' <span class="mono">no address yet</span></span>';
+  if(i.status==='ready'&&i.stream_address){
+    h+='<span>'+ic('broadcast',13)+' <code>'+esc(i.stream_address)+'</code></span>';
+    h+='<button class="btn btn-sm" onclick="copyText(state.instances['+k+'].stream_address)">Скопировать адрес</button>';
   }
   h+='<span>'+ic('cpu',13)+' <span class="mono">'+esc(i.id)+'</span></span>';
   h+='<span>'+ic('users',13)+' '+esc(i.owner)+'</span>';
   h+='</div></div>';
   h+='<div class="actions">';
+  if(!workspaceRoute().id)h+='<a class="btn btn-sm" href="'+sessionHref(i.id)+'">Открыть</a>';
   h+='<button class="btn btn-sm" onclick="openLogs('+k+')"'+(hasPod?'':' disabled')+'>'+ic('logs',14)+'Logs</button>';
   h+='<button class="btn btn-sm" onclick="openPythonFile(\''+i.id+'\')"'+(canMutate&&i.status==='ready'?'':' disabled title="ready instance, owner or admin required"')+'>Python</button>';
   h+='<button class="btn btn-sm" onclick="resetStream('+k+')"'+(i.status==='ready'?'':' disabled')+' title="Free a stuck stream session (No offer is received from remote)">'+ic('broadcast',14)+'Reset stream</button>';
@@ -878,32 +863,7 @@ async function runPythonFile(){
 function scriptLogs(){var index=state.instances.findIndex(function(i){return i.id===scriptTarget;});if(index>=0){closeModal('script-modal');openLogs(index);}}
 
 /* ---------- create ---------- */
-function toggleCreate(){var f=document.getElementById('create-form');f.style.display=f.style.display==='none'?'block':'none';if(f.style.display==='block'){fillEnvSelect('f-env');fillNodeSelect('f-node');}}
 function parsePrefixes(text){return Array.from(new Set(text.split(/[,\s]+/).filter(Boolean).map(function(p){return p.endsWith('/')?p:p+'/';})));}
-async function createInstance(){
-  var name=document.getElementById('f-name').value.trim();
-  var env=document.getElementById('f-env').value;
-  var node=document.getElementById('f-node').value;
-  var gpu=document.getElementById('f-gpu').value;
-  var restart=document.getElementById('f-restart').value;
-  var assets=parsePrefixes(document.getElementById('f-assets').value);
-  if(!name){toast('Name is required',true);return;}
-  var btn=document.getElementById('create-btn');btn.disabled=true;
-  document.getElementById('create-status').innerHTML='<span class="spin"></span> deploying…';
-  try{
-    var res=await api('/instances',{method:'POST',body:JSON.stringify({name:name,env:env,node_id:node,gpu_id:node?String(gpu):'',assets:assets,restart:restart})});
-    if(res.status===201){
-      var c=await res.json();
-      toast('Instance is starting on '+c.node_id+' · GPU '+c.gpu_id);
-      document.getElementById('f-name').value='';
-      toggleCreate();
-      setTimeout(function(){refreshAll(true);},1500);
-      refreshAll(true);
-    }else{toast(await errText(res),true);}
-  }catch(e){toast(e.message,true);}
-  finally{btn.disabled=false;document.getElementById('create-status').textContent='';}
-}
-
 async function restartInst(k){
   var i=state.instances[k];if(!i)return;
   try{var res=await api('/instances/'+i.id+'/restart',{method:'POST'});
@@ -957,41 +917,17 @@ async function loadJobs(silent){
     state.jobs=(await r[0].json()).jobs||[];
     if(r[1].ok)state.nodes=(await r[1].json())||[];
     renderJobs();
+    renderProjectRuns();
+    renderGpuNodes();
   }catch(e){if(!silent)toast('Failed to load jobs: '+e.message,true);}
 }
 function renderJobs(){
   var fs=document.getElementById('jf-status').value,mine=document.getElementById('jf-mine').checked;
   var list=state.jobs.filter(function(j){return (!mine||j.owner===localStorage.getItem('username'))&&(!fs||(fs==='active'?jobActive(j):j.status===fs));});
   list.sort(function(a,b){return Date.parse(b.created_at)-Date.parse(a.created_at);});
-  document.getElementById('jobs-list').innerHTML=list.length?list.map(jobCard).join(''):'<div class="empty">No jobs match the filter.</div>';
+  document.getElementById('jobs-list').innerHTML=list.length?list.map(runListRow).join(''):'<div class="empty">No jobs match the filter.</div>';
 }
 function fmtDur(sec){if(sec==null||sec<0)return '';var h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=Math.floor(sec%60);return (h?h+'h ':'')+(h||m?m+'m ':'')+s+'s';}
-function jobCard(j){
-  var st=j.status||'unknown',active=jobActive(j),manage=canManageJob(j);
-  var h='<div class="card"><div class="card-row"><div style="flex:1;min-width:0"><div class="inst-name">'+esc(j.name)+'</div><div class="badges">';
-  h+='<span class="badge badge-'+(JOB_BADGE[st]||'stopped')+'">'+esc(st)+'</span>';
-  h+='<span class="badge badge-gpu">'+esc(j.node_id)+' · GPU '+esc(j.gpu_id)+'</span>';
-  h+='<span class="badge badge-'+(j.artifacts_status==='failed'?'error':'stopped')+'">Files: '+esc(j.artifacts_status)+'</span>';
-  if(j.exit_code!=null)h+='<span class="badge badge-stopped">exit '+esc(j.exit_code)+'</span>';
-  if(j.oom_killed)h+='<span class="badge badge-error">OOM killed</span>';
-  if(j.stop_requested&&active)h+='<span class="badge badge-starting">Stopping…</span>';
-  if(j.resources_deleted)h+='<span class="badge badge-stopped">Resources removed</span>';
-  h+='</div><div class="meta"><span class="mono">'+esc(j.id)+'</span><span>'+esc(j.owner)+' · '+esc(j.env)+'</span><span>'+fmtTs(j.created_at)+'</span>';
-  if(j.started_at)h+='<span>'+fmtDur(((j.finished_at?Date.parse(j.finished_at):Date.now())-Date.parse(j.started_at))/1000)+'</span>';
-  h+='</div><div class="meta"><span class="mono">'+esc(j.image)+'</span><span>code '+esc(j.code_sha256.slice(0,12))+'</span></div>';
-  if(j.project_version)h+='<div class="meta">Project '+esc(j.project_id)+' · version '+esc(j.project_version)+' · seed '+esc(j.env_vars.SEED)+'</div>';
-  if(j.image_id)h+='<div class="meta mono">'+esc(j.image_id)+'</div>';
-  if(j.resume_from)h+='<div class="meta">Resumed from '+esc(j.resume_from)+'</div>';
-  if(j.reason||j.artifacts_reason)h+='<div class="meta">'+esc([j.reason,j.artifacts_reason].filter(Boolean).join(' · '))+'</div>';
-  h+='</div><div class="actions"><button class="btn btn-sm" onclick="openJobLogs(\''+j.id+'\')"'+(j.resources_deleted?' disabled':'')+'>Logs</button>';
-  h+='<button class="btn btn-sm" onclick="openJobFiles(\''+j.id+'\')">Files</button>';
-  if(active)h+='<button class="btn btn-sm btn-danger" onclick="askStopJob(\''+j.id+'\')"'+(!manage||j.stop_requested?' disabled':'')+'>Stop</button>';
-  if(j.project_version&&j.artifacts_status==='ready')h+='<button class="btn btn-primary btn-sm" onclick="openPlayback(\''+j.id+'\')"'+(!manage?' disabled':'')+'>View in simulator</button>';
-  if(j.project_version)h+='<button class="btn btn-sm" onclick="repeatProjectJob(\''+j.id+'\')">Repeat / edit parameters</button>';
-  if(j.can_resume)h+='<button class="btn btn-sm" onclick="resumeJob(\''+j.id+'\')">Resume</button>';
-  if(j.can_delete)h+='<button class="btn btn-sm btn-danger" onclick="askDeleteJob(\''+j.id+'\')"'+(manage?'':' disabled')+'>Remove resources</button>';
-  return h+'</div></div></div>';
-}
 function toggleJobForm(show){var f=document.getElementById('job-form'),open=show===undefined?f.style.display==='none':show;f.style.display=open?'block':'none';if(open)fillJobForm();}
 function fillJobForm(){
   document.getElementById('job-form-title').textContent='Create job';
@@ -1004,6 +940,7 @@ function fillJobForm(){
 function resumeJob(id){
   var j=jobById(id);if(!j)return;
   if(j.project_version){resumeProjectJob(j);return;}
+  switchTab('jobs',false);
   toggleJobForm(true);
   document.getElementById('job-form-title').textContent='Resume '+j.name+' · '+j.id;
   document.getElementById('j-name').value=j.name;
@@ -1046,7 +983,7 @@ async function createJob(){
   try{var res=await api('/jobs',{method:'POST',body:form});if(res.status!==201){toast(await errText(res),true);return;}
     var j=await res.json();document.getElementById('j-code').value=j.code_sha256;document.getElementById('j-archive').value='';
     var saved={};['j-cmd','j-env','j-code','j-assets','j-datasets'].forEach(function(id){saved[id]=document.getElementById(id).value;});try{localStorage.setItem('jobForm',JSON.stringify(saved));}catch(e){}
-    toast('Job '+j.id+' accepted on '+j.node_id+' / GPU '+j.gpu_id);toggleJobForm(false);loadJobs(true);
+    toast('Job '+j.id+' accepted on '+j.node_id+' / GPU '+j.gpu_id);toggleJobForm(false);openRun(j.id);
   }catch(e){toast(e.message,true);}finally{btn.disabled=false;document.getElementById('job-status').textContent='';}
 }
 var pendingStopJob=null;
@@ -1089,9 +1026,10 @@ async function confirmSnapshot(){
 
 async function loadSnapshots(){
   try{
-    var res=await api('/snapshots');var j=await res.json();
+    var res=await api('/snapshots');if(!res.ok)throw new Error(await errText(res));var j=await res.json();
     state.snaps=(j.snapshots||[]).sort(function(a,b){return (b.created_at||0)-(a.created_at||0);});
     renderSnapshots();
+    renderSessionSnapshotOptions();
   }catch(e){toast('Failed to load snapshots: '+e.message,true);}
 }
 function fmtBytes(n){if(!n)return '0 B';var u=['B','KB','MB','GB','TB'],k=0;while(n>=1024&&k<u.length-1){n/=1024;k++;}return (k?n.toFixed(1):n)+' '+u[k];}
@@ -1113,41 +1051,10 @@ function renderSnapshots(){
       +(s.has_scene?'<span style="color:var(--color-text-success)">'+ic('check',12)+' USD scene saved</span>':'<span>config only</span>')
       +'</div></div>'
       +'<div class="actions">'
-      +(FEATURES.restore?'<button class="btn btn-sm btn-primary" onclick="openRestore('+i+')">'+ic('rocket',14)+'Launch</button>':'')
+      +(FEATURES.restore?'<button class="btn btn-sm btn-primary" onclick="startSnapshotSession('+i+')">'+ic('rocket',14)+'Запустить сессию</button>':'')
       +(mine?'<button class="btn btn-sm btn-danger" onclick="askDeleteSnap('+i+')" title="Delete snapshot">'+ic('trash',14)+'</button>':'')
       +'</div></div></div>';
   }).join('');
-}
-
-/* ---------- restore ---------- */
-var pendingRestore=null;
-function openRestore(i){
-  var snap=state.snaps[i];
-  pendingRestore=snap.snapshot_id;
-  var inst=snap.instance||{};
-  document.getElementById('restore-info').innerHTML='Snapshot <b>'+esc(snap.name)+'</b> — env '+esc(inst.env||'?')
-    +((snap.assets||[]).length?', assets '+esc(snap.assets.join(', ')):'')
-    +(snap.has_scene?'':' · <span style="color:var(--color-text-danger)">config only, no USD scene</span>');
-  var nameEl=document.getElementById('r-name');nameEl.value='';nameEl.placeholder=snap.name;
-  fillNodeSelect('r-node');
-  openModal('restore-modal');
-}
-async function confirmRestore(){
-  var name=document.getElementById('r-name').value.trim();
-  var node=document.getElementById('r-node').value;
-  var gpu=document.getElementById('r-gpu').value;
-  var btn=document.getElementById('restore-btn');btn.disabled=true;
-  try{
-    var res=await api('/instances',{method:'POST',body:JSON.stringify({name:name,node_id:node,gpu_id:node?String(gpu):'',snapshot_id:pendingRestore})});
-    if(res.status===201){
-      var c=await res.json();
-      var warn=res.headers.get('Warning');
-      toast('Restoring instance on '+c.node_id+' · GPU '+c.gpu_id+(warn?' — '+warn:''));
-      closeModal('restore-modal');switchTab('instances');setTimeout(function(){refreshAll(true);},1500);refreshAll(true);
-    }
-    else toast(await errText(res),true);
-  }catch(e){toast(e.message,true);}
-  finally{btn.disabled=false;}
 }
 
 var pendingSnapDelete=null;
@@ -1170,17 +1077,6 @@ async function doDeleteSnap(){
 }
 
 /* ---------- ui helpers ---------- */
-function switchTab(name, reload){
-  state.tab=name;
-  ['projects','instances','jobs','snapshots','users'].forEach(function(t){
-    document.getElementById('tab-'+t).classList.toggle('active',name===t);
-    document.getElementById('panel-'+t).classList.toggle('active',name===t);
-  });
-  if(name==='projects'&&reload!==false)loadProjects();
-  if(name==='jobs')loadJobs();
-  if(name==='snapshots')loadSnapshots();
-  if(name==='users')loadUsers();
-}
 function openModal(id){document.getElementById(id).classList.add('open');}
 function closeModal(id){document.getElementById(id).classList.remove('open');}
 async function copyText(t){
@@ -1199,7 +1095,6 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')document.que
 
 /* ---------- static icons ---------- */
 document.getElementById('login-icon').innerHTML=ic('cpu',18);
-document.getElementById('hdr-icon').innerHTML=ic('cpu',18);
 document.getElementById('logout-icon').innerHTML=ic('logout',15);
 document.getElementById('plus-icon').innerHTML=ic('plus',14);
 document.getElementById('play-icon').innerHTML=ic('play',13);
@@ -1212,15 +1107,13 @@ document.getElementById('play-icon2').innerHTML=ic('play',13);
 document.getElementById('stop-icon').innerHTML=ic('stop',16);
 document.getElementById('snap-icon').innerHTML=ic('camera',16);
 document.getElementById('save-icon').innerHTML=ic('save',14);
-document.getElementById('rocket-icon').innerHTML=ic('rocket',16);
-document.getElementById('rocket-icon2').innerHTML=ic('rocket',14);
 document.getElementById('logs-icon').innerHTML=ic('logs',16);
 document.getElementById('userplus-icon').innerHTML=ic('userplus',14);
 document.getElementById('key-icon').innerHTML=ic('key',14);
 
 /* ---------- boot ---------- */
-if(token())showApp();
 </script>
 <script src="projects.js"></script>
+<script src="workspace.js"></script>
 </body>
 </html>

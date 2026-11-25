@@ -1,6 +1,6 @@
 "use strict";
 
-var projectState = { projects: [], launch: null, playbackJob: null, assetListing: null };
+var projectState = { projects: [], launch: null, playbackJob: null, playbacks: [], assetListing: null, assetTarget: null };
 
 function projectElement(id) {
   return document.getElementById(id);
@@ -37,7 +37,7 @@ async function loadProjects(selectedID, selectedVersion) {
       projectElement('project-select').value = projectState.projects[0].id;
     }
     selectProject(version);
-    await loadPlaybacks();
+    await loadJobs(true);
   } catch (e) {
     projectElement('project-status').textContent = e.message;
   }
@@ -52,6 +52,7 @@ function selectProject(version) {
     projectElement('project-version').value = version;
   }
   selectProjectVersion();
+  renderProjectRuns();
 }
 
 function selectProjectVersion() {
@@ -163,7 +164,7 @@ async function launchProjectVersion() {
     });
     closeModal('project-launch-modal');
     toast('Training ' + j.id + ' started');
-    switchTab('jobs');
+    openRun(j.id);
   } catch (e) {
     toast(e.message, true);
   } finally {
@@ -198,14 +199,20 @@ async function downloadProjectCode() {
   } catch (e) { toast(e.message, true); }
 }
 
-async function browseProjectAssets(prefix) {
+async function browseProjectAssets(prefix, target) {
+  if (target) projectState.assetTarget = target;
+  else if (!document.getElementById('project-assets-modal').classList.contains('open')) projectState.assetTarget = 'project-assets';
   projectElement('project-asset-prefix').value = prefix;
   projectElement('project-asset-list').textContent = 'Loading…';
   openModal('project-assets-modal');
   try {
-    projectState.assetListing = await projectJSON('/assets?prefix=' + encodeURIComponent(prefix));
+    var listing = await projectJSON('/assets?prefix=' + encodeURIComponent(prefix));
+    if (projectElement('project-asset-prefix').value !== prefix) return;
+    projectState.assetListing = listing;
     renderProjectAssets();
-  } catch (e) { projectElement('project-asset-list').textContent = e.message; }
+  } catch (e) {
+    if (projectElement('project-asset-prefix').value === prefix) projectElement('project-asset-list').textContent = e.message;
+  }
 }
 
 function renderProjectAssets() {
@@ -225,6 +232,12 @@ function renderProjectAssets() {
 }
 
 function addProjectAsset(prefix) {
+  if (projectState.assetTarget === 'f-assets') {
+    var field = projectElement('f-assets');
+    field.value = Array.from(new Set(parsePrefixes(field.value).concat(prefix))).join('\n');
+    toast('Каталог добавлен к сессии');
+    return;
+  }
   try {
     var manifest = JSON.parse(projectElement('project-manifest').value);
     manifest.assets = manifest.assets || [];
@@ -271,8 +284,7 @@ async function submitPlayback() {
       })
     });
     closeModal('playback-modal');
-    switchTab('projects', false);
-    await loadPlaybacks();
+    openRun(p.job_id, 'playback');
     toast('Playback ' + p.id.slice(0, 10) + ' accepted');
   } catch (e) { projectElement('playback-message').textContent = e.message; }
   finally { projectElement('playback-submit').disabled = false; }
@@ -280,36 +292,38 @@ async function submitPlayback() {
 
 async function loadPlaybacks() {
   try {
-    var results = await Promise.all([projectJSON('/playbacks'), projectJSON('/instances')]);
-    var sessions = results[1].instances || [];
-    projectElement('project-playbacks').innerHTML = results[0].map(function(p) {
-      var i = sessions.find(function(i) { return i.id === p.instance_id; });
-      var html = '<div class="card"><div class="inst-name">' + esc(p.checkpoint) + '</div>';
-      html += '<div class="meta">' + esc(p.status) + ' · training ' + esc(p.job_id) + '</div>';
-      html += '<div class="meta">Project version ' + esc(p.project_version) + '</div>';
-      html += '<div class="meta">Session ' + esc(p.instance_id) + (i ? ' · ' + esc(i.status) : '') + '</div>';
-      if (p.reason) html += '<div class="meta" style="white-space:pre-wrap">' + esc(p.reason) + '</div>';
-      if (i && i.stream_address) {
-        html += '<div class="meta">Streaming Client address <span class="mono">' + esc(i.stream_address) + '</span></div>';
-        html += '<button class="btn btn-sm" onclick="copyText(' + esc(JSON.stringify(i.stream_address)) + ')">Copy stream address</button>';
-      }
-      if (i) html += '<button class="btn btn-sm" onclick="showLogs(\'/instances/' + p.instance_id + '\',\'Playback\')">Session logs</button>';
-      var manage = state.role === 'admin' || p.owner === localStorage.getItem('username');
-      if (manage && p.created_instance && p.status !== 'cancelled' && p.status !== 'cancelling') {
-        html += '<button class="btn btn-sm" onclick="cancelProjectPlayback(\'' + p.id + '\',true)">Keep session and release operation</button>';
-      }
-      if (manage && p.status !== 'cancelled') {
-        html += '<button class="btn btn-sm btn-danger" onclick="cancelProjectPlayback(\'' + p.id + '\')">' + (p.created_instance ? 'Stop and remove session' : 'Release playback operation') + '</button>';
-      }
-      return html + '</div>';
-    }).join('') || '<div class="meta">Start policy playback from a completed training run.</div>';
-  } catch (e) { projectElement('project-playbacks').textContent = e.message; }
+    projectState.playbacks = (await projectJSON('/playbacks', {timeout: 10000})) || [];
+  } catch (e) {
+    console.warn('Playback list:', e.message);
+  }
+}
+
+function playbackCard(p, i) {
+  var html = '<div class="card"><div class="inst-name">' + esc(p.checkpoint) + '</div>';
+  html += '<div class="meta">' + esc(p.status) + ' · training ' + esc(p.job_id) + '</div>';
+  html += '<div class="meta">Project version ' + esc(p.project_version) + '</div>';
+  html += '<div class="meta">Session ' + esc(p.instance_id) + (i ? ' · ' + esc(i.status) : '') + '</div>';
+  if (p.reason) html += '<div class="meta" style="white-space:pre-wrap">' + esc(p.reason) + '</div>';
+  if (i && i.status === 'ready' && i.stream_address) {
+    html += '<div class="meta">Streaming Client address <span class="mono">' + esc(i.stream_address) + '</span></div>';
+    html += '<button class="btn btn-sm" onclick="copyText(' + esc(JSON.stringify(i.stream_address)) + ')">Copy stream address</button>';
+  }
+  if (i) html += '<button class="btn btn-sm" onclick="showLogs(\'/instances/' + p.instance_id + '\',\'Playback\')">Session logs</button>';
+  var manage = state.role === 'admin' || p.owner === localStorage.getItem('username');
+  if (manage && p.created_instance && p.status !== 'cancelled' && p.status !== 'cancelling') {
+    html += '<button class="btn btn-sm" onclick="cancelProjectPlayback(\'' + p.id + '\',true)">Keep session and release operation</button>';
+  }
+  if (manage && p.status !== 'cancelled') {
+    html += '<button class="btn btn-sm btn-danger" onclick="cancelProjectPlayback(\'' + p.id + '\')">' + (p.created_instance ? 'Stop and remove session' : 'Release playback operation') + '</button>';
+  }
+  if (i) html += ' <a class="text-link" href="' + sessionHref(i.id) + '">Открыть сессию</a>';
+  return html + '</div>';
 }
 
 async function cancelProjectPlayback(id, keep) {
   try {
     await projectJSON('/playbacks/' + id + (keep ? '?keep_instance=true' : ''), { method: 'DELETE' });
-    await loadPlaybacks();
+    await loadRun();
   } catch (e) { toast(e.message, true); }
 }
 

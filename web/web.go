@@ -3,5 +3,5 @@ package web
 
 import "embed"
 
-//go:embed index.html projects.js
+//go:embed index.html projects.js simtakt.css workspace.js
 var FS embed.FS
