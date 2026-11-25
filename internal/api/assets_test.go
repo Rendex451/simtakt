@@ -3,10 +3,15 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
+	"aura-mngr/internal/service/asset"
 	"aura-mngr/internal/storage/s3"
 )
 
@@ -24,6 +29,7 @@ func (fakeAssetStore) HasPrefix(context.Context, string, string) (bool, error) {
 func (fakeAssetStore) PresignPut(_ context.Context, bucket, key string, _ int64, ttl time.Duration) (string, time.Time, error) {
 	return "http://s3/" + bucket + "/" + key, time.Date(2026, 10, 26, 13, 0, 0, 0, time.UTC), nil
 }
+func (fakeAssetStore) PutStream(context.Context, string, string, io.Reader, int64) error { return nil }
 
 func TestListAssets(t *testing.T) {
 	s := newInstancesServer(t)
@@ -79,6 +85,63 @@ func TestCreateUpload(t *testing.T) {
 			}
 			if got["url"] == "" || got["expires_at"] != "2026-10-26T13:00:00Z" {
 				t.Errorf("body = %v", got)
+			}
+		})
+	}
+}
+
+func TestWriteAsset(t *testing.T) {
+	const (
+		key  = "nvidia/isaac/5.1/Isaac/Robots/G1 +/g1.usd"
+		body = "asset contents"
+	)
+	storage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/assets/unavailable.usd" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		got, err := io.ReadAll(r.Body)
+		if err != nil || string(got) != body || r.ContentLength != int64(len(body)) {
+			t.Errorf("S3 body = %q, size = %d, err = %v", got, r.ContentLength, err)
+		}
+		if r.Method != http.MethodPut || r.URL.Path != "/assets/"+key {
+			t.Errorf("S3 request = %s %s", r.Method, r.URL.Path)
+		}
+		if !strings.HasPrefix(r.Header.Get("Authorization"), "AWS4-HMAC-SHA256 Credential=test/") {
+			t.Errorf("request to S3 is missing AWS authorization")
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer storage.Close()
+	store, err := s3.New(s3.Options{Endpoint: storage.URL, PublicEndpoint: "https://public-s3.invalid", AccessKey: "test", SecretKey: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newInstancesServerWithAssets(t, asset.New(store))
+	for _, tt := range []struct {
+		name, key, token string
+		size             int64
+		want             int
+	}{
+		{"admin uploads nested key", key, s.admin, int64(len(body)), http.StatusNoContent},
+		{"developer cannot upload into nvidia", key, s.dev, int64(len(body)), http.StatusForbidden},
+		{"prod cannot write", "g1.usd", s.devProd, int64(len(body)), http.StatusForbidden},
+		{"requires authentication", "g1.usd", "", int64(len(body)), http.StatusUnauthorized},
+		{"rejects traversal", "folder/../g1.usd", s.dev, int64(len(body)), http.StatusBadRequest},
+		{"rejects unknown length", "g1.usd", s.dev, -1, http.StatusLengthRequired},
+		{"rejects oversized files", "g1.usd", s.dev, asset.MaxUploadSize + 1, http.StatusBadRequest},
+		{"reports storage failure", "unavailable.usd", s.dev, int64(len(body)), http.StatusBadGateway},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPut, "/assets/upload?key="+url.QueryEscape(tt.key), io.NopCloser(strings.NewReader(body)))
+			req.ContentLength = tt.size
+			if tt.token != "" {
+				req.Header.Set("Authorization", "Bearer "+tt.token)
+			}
+			rec := httptest.NewRecorder()
+			s.h.ServeHTTP(rec, req)
+			if rec.Code != tt.want {
+				t.Errorf("PUT /assets/upload = %d %s, want %d", rec.Code, rec.Body.String(), tt.want)
 			}
 		})
 	}

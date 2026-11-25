@@ -140,6 +140,7 @@ func (s *Server) Router() http.Handler {
 
 		r.Get("/assets", s.listAssets)
 		r.With(authapi.RequireEnv(auth.EnvDev)).Post("/assets/uploads", s.createUpload)
+		r.With(authapi.RequireEnv(auth.EnvDev)).Put("/assets/upload", s.writeAsset)
 		r.Get("/code/{sha256}", s.codeExists)
 		r.Get("/jobs", s.listJobs)
 		r.With(authapi.RequireEnv(auth.EnvDev)).Post("/jobs", s.createJob)

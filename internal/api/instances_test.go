@@ -92,6 +92,11 @@ type instancesServer struct {
 
 func newInstancesServer(t *testing.T) *instancesServer {
 	t.Helper()
+	return newInstancesServerWithAssets(t, asset.New(&fakeAssetStore{}))
+}
+
+func newInstancesServerWithAssets(t *testing.T, assets Assets) *instancesServer {
+	t.Helper()
 	a, err := auth.New(context.Background(), authtest.NewMemUsers(), "admin-pass", "jwt-secret")
 	if err != nil {
 		t.Fatal(err)
@@ -109,7 +114,7 @@ func newInstancesServer(t *testing.T) *instancesServer {
 	}
 	snaps := &fakeSnapshots{}
 	s := &instancesServer{
-		h:    NewServer(Deps{Auth: a, Instances: fake, Assets: asset.New(&fakeAssetStore{}), Snapshots: snaps}).Router(),
+		h:    NewServer(Deps{Auth: a, Instances: fake, Assets: assets, Snapshots: snaps}).Router(),
 		fake: fake, snaps: snaps,
 	}
 	token := func(user, pass string) string {

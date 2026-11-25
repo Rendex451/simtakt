@@ -3,6 +3,7 @@ package asset
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -59,6 +60,10 @@ func (f *fakeStore) HasPrefix(_ context.Context, bucket, prefix string) (bool, e
 func (f *fakeStore) PresignPut(_ context.Context, bucket, key string, size int64, ttl time.Duration) (string, time.Time, error) {
 	f.presigned.bucket, f.presigned.key, f.presigned.size, f.presigned.ttl = bucket, key, size, ttl
 	return "http://s3/" + bucket + "/" + key, time.Unix(0, 0).Add(ttl), nil
+}
+
+func (f *fakeStore) PutStream(context.Context, string, string, io.Reader, int64) error {
+	return f.err
 }
 
 func TestList(t *testing.T) {

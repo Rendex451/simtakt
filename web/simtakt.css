@@ -68,7 +68,10 @@
 #create-status { flex: 1 1 130px; overflow-wrap: anywhere; }
 .asset-form .form-field { margin-bottom: 12px; }
 .asset-form input[type=file] { min-width: 0; }
-.asset-form p { margin: 8px 0 0; }
+.asset-form p { margin: 8px 0 0; overflow-wrap: anywhere; }
+.asset-drop { border: 1px dashed var(--color-border-tertiary); border-radius: 8px; padding: 12px; }
+.asset-drop p { margin: 0 0 12px; }
+.asset-drop .form-field:last-child { margin-bottom: 0; }
 .run-list-row, .catalog-row, .gpu-row {
   display: flex;
   justify-content: space-between;

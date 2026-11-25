@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
@@ -107,12 +108,24 @@ func (c *Client) CheckBuckets(ctx context.Context, buckets ...string) error {
 // Put записывает объект. body — ReadSeeker: по HTTP без TLS подпись
 // считает хэш тела, для этого его нужно прочитать дважды.
 func (c *Client) Put(ctx context.Context, bucket, key string, body io.ReadSeeker, size int64) error {
+	return c.put(ctx, bucket, key, body, size)
+}
+
+// PutStream записывает тело известного размера за один проход.
+func (c *Client) PutStream(ctx context.Context, bucket, key string, body io.Reader, size int64) error {
+	return c.put(ctx, bucket, key, body, size, func(o *awss3.Options) {
+		o.APIOptions = append(o.APIOptions, v4.SwapComputePayloadSHA256ForUnsignedPayloadMiddleware)
+		o.Retryer = aws.NopRetryer{}
+	})
+}
+
+func (c *Client) put(ctx context.Context, bucket, key string, body io.Reader, size int64, opts ...func(*awss3.Options)) error {
 	_, err := c.api.PutObject(ctx, &awss3.PutObjectInput{
 		Bucket:        aws.String(bucket),
 		Key:           aws.String(key),
 		Body:          body,
 		ContentLength: aws.Int64(size),
-	})
+	}, opts...)
 	if err != nil {
 		return fmt.Errorf("failed to put s3://%s/%s: %w", bucket, key, err)
 	}

@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "name": "g1-cube",
+  "sim_version": "5.1.0",
+  "seed": 42,
+  "command": ["python", "run.py", "--headless", "--video"],
+  "assets": [
+    "nvidia/isaac/5.1/Isaac/Robots/Unitree/G1/",
+    "nvidia/isaac/5.1/Isaac/IsaacLab/Policies/Agile/",
+    "nvidia/isaac/5.1/Isaac/Environments/Grid/"
+  ],
+  "required_files": [
+    "nvidia/isaac/5.1/Isaac/Robots/Unitree/G1/g1.usd",
+    "nvidia/isaac/5.1/Isaac/IsaacLab/Policies/Agile/agile_locomotion.pt",
+    "nvidia/isaac/5.1/Isaac/Environments/Grid/default_environment.usd"
+  ]
+}

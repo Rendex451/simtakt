@@ -4,6 +4,7 @@ const workspace = {
   tabs: ['instances', 'projects', 'jobs', 'assets', 'snapshots', 'nodes', 'users'],
   stages: ['version', 'fetch', 'train', 'upload', 'playback'],
   assetPrefix: '',
+  assetFiles: new Map(),
   runLoading: '',
   runView: ''
 };
@@ -395,6 +396,8 @@ function renderRun(job, stages, selected, playbacks, instances, error, current) 
 
 async function loadAssetCatalog(prefix) {
   workspace.assetPrefix = prefix;
+  const destination = projectElement('asset-destination');
+  if (!destination.disabled) destination.value = prefix;
   const view = projectElement('asset-catalog');
   view.textContent = 'Загрузка каталога…';
   try {
@@ -413,29 +416,92 @@ async function loadAssetCatalog(prefix) {
   }
 }
 
-async function uploadAsset() {
-  const input = projectElement('asset-file');
-  const file = input.files[0];
+function renderAssetQueue() {
+  const paths = [...workspace.assetFiles.keys()];
+  const roots = [...new Set(paths.map(path => path.split('/')[0]))];
+  projectElement('asset-queue').textContent = paths.length ? `Файлов в очереди ${paths.length} · ${roots.join(', ')}` : '';
+}
+
+function selectAssets(input) {
+  for (const file of input.files) workspace.assetFiles.set(file.webkitRelativePath || file.name, file);
+  input.value = '';
+  renderAssetQueue();
+}
+
+async function readDroppedAsset(entry, path, files) {
+  const relative = path + entry.name;
+  if (entry.isFile) {
+    const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+    files.set(relative, file);
+  } else if (entry.isDirectory) {
+    const reader = entry.createReader();
+    while (true) {
+      const entries = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+      if (!entries.length) break;
+      for (const child of entries) await readDroppedAsset(child, relative + '/', files);
+    }
+  }
+}
+
+async function dropAssets(event) {
+  event.preventDefault();
   const button = projectElement('asset-upload');
-  if (!file || button.disabled) return;
-  const status = projectElement('asset-upload-status');
-  const prefix = workspace.assetPrefix;
-  const key = prefix + file.name;
+  if (button.disabled) return;
+  const entries = [...event.dataTransfer.items].filter(item => item.kind === 'file').map(item => item.webkitGetAsEntry?.()).filter(Boolean);
+  const files = new Map();
   button.disabled = true;
-  input.disabled = true;
-  status.textContent = 'Загружаем ' + key;
   try {
-    const ticket = await projectJSON('/assets/uploads', {method: 'POST', body: JSON.stringify({key, size_bytes: file.size})});
-    const response = await fetch(ticket.url, {method: 'PUT', body: file});
-    if (!response.ok) throw new Error('Хранилище вернуло HTTP ' + response.status);
-    input.value = '';
-    status.textContent = 'Файл загружен · ' + key;
-    if (prefix === workspace.assetPrefix) await loadAssetCatalog(prefix);
+    if (entries.length) {
+      for (const entry of entries) await readDroppedAsset(entry, '', files);
+    } else {
+      for (const file of event.dataTransfer.files) files.set(file.name, file);
+    }
+    for (const [path, file] of files) workspace.assetFiles.set(path, file);
+    renderAssetQueue();
   } catch (error) {
-    status.textContent = 'Ошибка загрузки · ' + error.message;
+    projectElement('asset-upload-status').textContent = 'Не удалось прочитать выбранные папки · ' + error.message;
   } finally {
     button.disabled = false;
-    input.disabled = false;
+  }
+}
+
+async function uploadAsset() {
+  const destination = projectElement('asset-destination');
+  const button = projectElement('asset-upload');
+  if (button.disabled) return;
+  const status = projectElement('asset-upload-status');
+  const files = [...workspace.assetFiles];
+  if (!files.length) {
+    status.textContent = 'Выберите файл или папку.';
+    return;
+  }
+  const path = destination.value.trim();
+  const prefix = !path || path === '/' ? '' : path.endsWith('/') ? path : path + '/';
+  const currentPrefix = workspace.assetPrefix;
+  const controls = [button, destination, projectElement('asset-file'), projectElement('asset-folder'), projectElement('asset-clear')];
+  controls.forEach(control => { control.disabled = true; });
+  let uploaded = 0;
+  let key = '';
+  try {
+    for (const [relative, file] of files) {
+      key = prefix + relative;
+      status.textContent = `Загрузка ${uploaded + 1} из ${files.length} · ${key}`;
+      const response = await api('/assets/upload?key=' + encodeURIComponent(key), {
+        method: 'PUT', headers: {'Content-Type': 'application/octet-stream'}, body: file
+      });
+      if (!response.ok) throw new Error(await errText(response));
+      workspace.assetFiles.delete(relative);
+      uploaded++;
+    }
+    status.textContent = files.length === 1 ? 'Файл загружен · ' + key : `Загружено файлов ${uploaded} из ${files.length}`;
+  } catch (error) {
+    const reason = error instanceof TypeError ? 'Соединение с SimTakt прервано' : error.message;
+    status.textContent = `Загружено ${uploaded} из ${files.length}. Ошибка загрузки ${key} · ${reason}`;
+  } finally {
+    renderAssetQueue();
+    if (uploaded && currentPrefix === workspace.assetPrefix) await loadAssetCatalog(prefix);
+    controls.forEach(control => { control.disabled = false; });
+    if (uploaded && workspace.assetPrefix === prefix) destination.value = prefix;
   }
 }
 

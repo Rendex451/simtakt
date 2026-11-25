@@ -336,9 +336,18 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
     <div class="section-hdr"><h1>Ассеты</h1><button class="btn" onclick="loadAssetCatalog('')">Корневой каталог</button></div>
     <div class="card" id="asset-catalog"></div>
     <form class="card asset-form" onsubmit="event.preventDefault();uploadAsset()">
-      <h2>Загрузить файл</h2>
-      <div class="form-field"><label for="asset-file">Файл</label><input type="file" id="asset-file" required/></div>
-      <button class="btn btn-primary" type="submit" id="asset-upload">Загрузить в текущий каталог</button>
+      <h2>Загрузка ассетов</h2>
+      <div class="form-field"><label for="asset-destination">Каталог назначения</label><input type="text" id="asset-destination" placeholder="/"/></div>
+      <div class="asset-drop" ondragover="event.preventDefault()" ondrop="dropAssets(event)">
+        <p>Перетащите сюда файлы и папки.</p>
+        <div class="form-field"><label for="asset-file">Добавить файлы</label><input type="file" id="asset-file" multiple onchange="selectAssets(this)"/></div>
+        <div class="form-field"><label for="asset-folder">Добавить папку</label><input type="file" id="asset-folder" webkitdirectory onchange="selectAssets(this)"/></div>
+      </div>
+      <p class="meta" id="asset-queue" aria-live="polite"></p>
+      <div class="actions">
+        <button class="btn btn-primary" type="submit" id="asset-upload">Загрузить выбранное</button>
+        <button class="btn" type="button" id="asset-clear" onclick="workspace.assetFiles.clear();renderAssetQueue()">Очистить очередь</button>
+      </div>
       <p class="meta" id="asset-upload-status" role="status"></p>
     </form>
   </section>

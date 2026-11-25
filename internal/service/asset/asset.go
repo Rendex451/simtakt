@@ -1,10 +1,11 @@
-// Package asset — список ассетов и presigned-ссылки на их загрузку в S3.
+// Package asset — список и загрузка ассетов в S3.
 package asset
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -33,6 +34,7 @@ type Store interface {
 	ListDir(ctx context.Context, bucket, prefix string) ([]string, []s3.Object, error)
 	HasPrefix(ctx context.Context, bucket, prefix string) (bool, error)
 	PresignPut(ctx context.Context, bucket, key string, size int64, ttl time.Duration) (string, time.Time, error)
+	PutStream(ctx context.Context, bucket, key string, body io.Reader, size int64) error
 }
 
 type Service struct {
@@ -68,20 +70,35 @@ func (s *Service) List(ctx context.Context, prefix string) (Listing, error) {
 }
 
 func (s *Service) Upload(ctx context.Context, key string, size int64, admin bool) (Upload, error) {
-	if err := ValidateKey(key); err != nil {
+	if err := validateUpload(key, size, admin); err != nil {
 		return Upload{}, err
-	}
-	if size < 1 || size > MaxUploadSize {
-		return Upload{}, fmt.Errorf("%w: size_bytes must be between 1 and %d", ErrInvalid, int64(MaxUploadSize))
-	}
-	if strings.HasPrefix(key, NVIDIAPrefix) && !admin {
-		return Upload{}, ErrForbidden
 	}
 	url, exp, err := s.store.PresignPut(ctx, s3.BucketAssets, key, size, UploadTTL)
 	if err != nil {
 		return Upload{}, err
 	}
 	return Upload{URL: url, ExpiresAt: exp}, nil
+}
+
+// Write загружает тело запроса в бакет ассетов.
+func (s *Service) Write(ctx context.Context, key string, body io.Reader, size int64, admin bool) error {
+	if err := validateUpload(key, size, admin); err != nil {
+		return err
+	}
+	return s.store.PutStream(ctx, s3.BucketAssets, key, body, size)
+}
+
+func validateUpload(key string, size int64, admin bool) error {
+	if err := ValidateKey(key); err != nil {
+		return err
+	}
+	if size < 1 || size > MaxUploadSize {
+		return fmt.Errorf("%w: size_bytes must be between 1 and %d", ErrInvalid, int64(MaxUploadSize))
+	}
+	if strings.HasPrefix(key, NVIDIAPrefix) && !admin {
+		return ErrForbidden
+	}
+	return nil
 }
 
 // CheckPrefixes проверяет, что под каждым префиксом есть объекты: для rclone

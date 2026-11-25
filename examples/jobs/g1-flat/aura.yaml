@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "name": "g1-flat",
+  "sim_version": "5.1.0",
+  "seed": 42,
+  "command": ["python", "train.py", "--headless", "--num_envs", "128", "--iterations", "20"],
+  "assets": [
+    "nvidia/isaac/5.1/Isaac/IsaacLab/Robots/Unitree/G1/",
+    "nvidia/isaac/5.1/Isaac/Environments/Grid/"
+  ],
+  "required_files": [
+    "nvidia/isaac/5.1/Isaac/IsaacLab/Robots/Unitree/G1/g1_minimal.usd",
+    "nvidia/isaac/5.1/Isaac/Environments/Grid/default_environment.usd"
+  ]
+}
