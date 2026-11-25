@@ -26,7 +26,7 @@ type User struct {
 	CreatedAt    time.Time
 }
 
-// Users — пользователи в PostgreSQL. Схема таблицы совпадает с v1.
+// Users — пользователи в PostgreSQL.
 type Users struct {
 	pool *pgxpool.Pool
 }

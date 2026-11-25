@@ -17,7 +17,7 @@ import (
 	"github.com/aws/smithy-go"
 )
 
-// Бакеты AURA (data-model.md).
+// Бакеты SimTakt (data-model.md).
 const (
 	BucketAssets    = "assets"
 	BucketSnapshots = "snapshots"

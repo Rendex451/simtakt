@@ -6,9 +6,9 @@ import (
 	"mime"
 	"net/http"
 
-	"aura-mngr/internal/api/response"
-	"aura-mngr/internal/service/instance"
 	"github.com/go-chi/chi/v5"
+	"simtakt/internal/api/response"
+	"simtakt/internal/service/instance"
 )
 
 func scriptResponse(w http.ResponseWriter, code int, body []byte, err error) {

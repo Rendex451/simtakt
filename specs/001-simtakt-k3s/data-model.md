@@ -1,8 +1,8 @@
-# Модель данных: AURA v2
+# Модель данных: SimTakt
 
 ## PostgreSQL
 
-### `users` — из v1 без изменений
+### `users`
 
 ### `gpus`
 
@@ -23,14 +23,14 @@
 
 | Поле | Тип | Описание |
 | --- | --- | --- |
-| `id` | text, PK | `^[A-Za-z0-9_-]{1,64}$`, как в v1 |
+| `id` | text, PK | `^[A-Za-z0-9_-]{1,64}$` |
 | `instance_id` | text | Из какого инстанса |
-| `name`, `description` | text | Как в v1 |
+| `name`, `description` | text | Название и описание снапшота |
 | `assets` | jsonb | Префиксы ассетов инстанса; подставляются при запуске из снапшота, если в запросе их нет |
 | `has_scene` | bool | Экспорт сцены удался; `false` — снапшот только с конфигурацией |
 | `owner` | text | Пользователь |
 | `env` | text | Окружение |
-| `isaac_version`, `image` | text | Для проверки совместимости (как в v1) |
+| `isaac_version`, `image` | text | Для проверки совместимости |
 | `s3_prefix` | text | `snapshots/<id>/` |
 | `size_bytes` | bigint | |
 | `created_at` | timestamptz | |
@@ -59,7 +59,7 @@
 `submitted`, `stop_requested`, `stop_grace_seconds`, `delete_requested`, `resources_deleted`,
 `finalized`, `reason`, `artifacts_status`, `artifacts_reason`. Намерение остановки и выбранная
 карта сохраняются до действий Kubernetes. `finalized` означает сохранение результата,
-завершение всех контейнеров и снятие finalizer AURA; записи истории не удаляются.
+завершение всех контейнеров и снятие finalizer SimTakt; записи истории не удаляются.
 Для Job без пода слот держится долговременным резервом, восстанавливаемым из БД до приёма
 новых запросов. Утрата пода после его наблюдения не приводит к повторному запуску обучения.
 

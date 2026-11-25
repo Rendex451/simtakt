@@ -1,6 +1,6 @@
 package podspec
 
-// Метки и аннотации подов AURA (data-model.md).
+// Метки и аннотации подов SimTakt (data-model.md).
 const (
 	LabelManagedBy = "app.kubernetes.io/managed-by"
 	ManagedByAURA  = "aura"

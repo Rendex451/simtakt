@@ -1,4 +1,4 @@
-// Package k8s — клиент Kubernetes API, informers подов и Job AURA и GPU-нод.
+// Package k8s — клиент Kubernetes API, informers подов и Job SimTakt и GPU-нод.
 package k8s
 
 import (
@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"aura-mngr/internal/k8s/podspec"
+	"simtakt/internal/k8s/podspec"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -50,7 +50,7 @@ func NewClient(kubeconfig string) (kubernetes.Interface, *rest.Config, error) {
 	return cs, cfg, nil
 }
 
-// Cache держит в памяти поды и Job AURA в её namespace и GPU-ноды кластера.
+// Cache держит в памяти поды и Job SimTakt в namespace менеджера и GPU-ноды кластера.
 // Источник правды — Kubernetes; кэш восстанавливается из него при старте.
 type Cache struct {
 	pods  cache.SharedIndexInformer
@@ -89,7 +89,7 @@ func (c *Cache) Start(ctx context.Context) error {
 	return nil
 }
 
-// Pods — поды AURA из кэша.
+// Pods — поды SimTakt из кэша.
 func (c *Cache) Pods() corelisters.PodLister {
 	return corelisters.NewPodLister(c.pods.GetIndexer())
 }
@@ -99,7 +99,7 @@ func (c *Cache) Nodes() corelisters.NodeLister {
 	return corelisters.NewNodeLister(c.nodes.GetIndexer())
 }
 
-// OnPod подписывает обработчик на изменения подов AURA. Подписываться
+// OnPod подписывает обработчик на изменения подов SimTakt. Подписываться
 // нужно до Start, чтобы обработчик увидел и поды, уже существующие в кластере.
 func (c *Cache) OnPod(h cache.ResourceEventHandler) error {
 	_, err := c.pods.AddEventHandler(h)
@@ -112,7 +112,7 @@ func (c *Cache) OnNode(h cache.ResourceEventHandler) error {
 	return err
 }
 
-// OnJob подписывает обработчик на Job AURA до запуска кэша.
+// OnJob подписывает обработчик на Job SimTakt до запуска кэша.
 func (c *Cache) OnJob(h cache.ResourceEventHandler) error {
 	_, err := c.jobs.AddEventHandler(h)
 	return err

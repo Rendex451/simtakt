@@ -16,10 +16,10 @@ import (
 	"strings"
 	"time"
 
-	"aura-mngr/internal/k8s/podspec"
-	"aura-mngr/internal/repository"
-	"aura-mngr/internal/service/instance"
-	"aura-mngr/internal/storage/s3"
+	"simtakt/internal/k8s/podspec"
+	"simtakt/internal/repository"
+	"simtakt/internal/service/instance"
+	"simtakt/internal/storage/s3"
 
 	corev1 "k8s.io/api/core/v1"
 )
@@ -33,7 +33,7 @@ var (
 	ErrIncomplete   = errors.New("snapshot has an empty required file")
 )
 
-// idPattern — как в v1: id попадает в пути (/snapshots/<id>/) и в аргументы
+// idPattern — id попадает в пути (/snapshots/<id>/) и в аргументы
 // Kit (--/aura/snapshotId=<id>), поэтому ".", "/" и пробелы недопустимы.
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
@@ -147,7 +147,7 @@ func New(instances Instances, exec Executor, store Store, repo Repo, events Even
 	}
 }
 
-// randomID — 12 hex-символов, как в v1.
+// randomID — 12 hex-символов.
 func randomID() string {
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
@@ -309,7 +309,7 @@ func (s *Service) List(ctx context.Context) ([]Metadata, error) {
 	return out, nil
 }
 
-// Get возвращает снапшот; невалидный id — ErrNotFound, как в v1.
+// Get возвращает снапшот; невалидный id — ErrNotFound.
 func (s *Service) Get(ctx context.Context, sid string) (Metadata, error) {
 	if err := ValidateID(sid); err != nil {
 		return Metadata{}, fmt.Errorf("%w: %w", ErrNotFound, err)
@@ -325,7 +325,7 @@ func (s *Service) Get(ctx context.Context, sid string) (Metadata, error) {
 }
 
 // Delete удаляет файлы снапшота из S3 и его строку из базы. Удалить может
-// владелец или admin; несуществующий снапшот — не ошибка, как в v1.
+// владелец или admin; несуществующий снапшот — не ошибка.
 func (s *Service) Delete(ctx context.Context, sid string, a instance.Actor) error {
 	if err := ValidateID(sid); err != nil {
 		return err
@@ -400,7 +400,7 @@ func (r *Resolver) Lookup(ctx context.Context, sid string) (instance.SnapshotInf
 	return instance.SnapshotInfo{Name: rec.Name, Env: rec.Env, Assets: rec.Assets, HasScene: rec.HasScene, Warning: warn}, nil
 }
 
-// CheckVersion сравнивает версию Isaac Sim снапшота с текущей, как в v1:
+// CheckVersion сравнивает версию Isaac Sim снапшота с текущей:
 // другая мажорная версия — ErrIncompatible, другая минорная — предупреждение.
 func CheckVersion(snapshot, current string) (string, error) {
 	if snapshot == current {

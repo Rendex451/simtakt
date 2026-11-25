@@ -11,14 +11,14 @@ import (
 	"strconv"
 	"strings"
 
-	authapi "aura-mngr/internal/api/auth"
-	"aura-mngr/internal/api/response"
-	"aura-mngr/internal/gpu"
-	"aura-mngr/internal/repository"
-	"aura-mngr/internal/service/asset"
-	"aura-mngr/internal/service/job"
-	"aura-mngr/pkg/placement"
 	"github.com/go-chi/chi/v5"
+	authapi "simtakt/internal/api/auth"
+	"simtakt/internal/api/response"
+	"simtakt/internal/gpu"
+	"simtakt/internal/repository"
+	"simtakt/internal/service/asset"
+	"simtakt/internal/service/job"
+	"simtakt/pkg/placement"
 )
 
 type Jobs interface {

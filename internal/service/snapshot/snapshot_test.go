@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"aura-mngr/internal/k8s/podspec"
-	"aura-mngr/internal/repository"
-	"aura-mngr/internal/service/instance"
-	"aura-mngr/internal/storage/s3"
+	"simtakt/internal/k8s/podspec"
+	"simtakt/internal/repository"
+	"simtakt/internal/service/instance"
+	"simtakt/internal/storage/s3"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -256,7 +256,7 @@ func TestCreate_withScene(t *testing.T) {
 	}
 }
 
-// Неудачный экспорт даёт снапшот только с конфигурацией, как в v1.
+// Неудачный экспорт даёт снапшот только с конфигурацией.
 func TestCreate_configOnly(t *testing.T) {
 	tests := []struct {
 		name   string

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"aura-mngr/internal/service/auth"
-	"aura-mngr/internal/service/auth/authtest"
+	"simtakt/internal/service/auth"
+	"simtakt/internal/service/auth/authtest"
 )
 
 type testServer struct {

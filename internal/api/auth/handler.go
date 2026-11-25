@@ -7,9 +7,9 @@ import (
 	"log/slog"
 	"net/http"
 
-	"aura-mngr/internal/api/response"
-	"aura-mngr/internal/repository"
-	"aura-mngr/internal/service/auth"
+	"simtakt/internal/api/response"
+	"simtakt/internal/repository"
+	"simtakt/internal/service/auth"
 
 	"github.com/go-chi/chi/v5"
 )

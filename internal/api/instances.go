@@ -10,14 +10,14 @@ import (
 	"strconv"
 	"time"
 
-	authapi "aura-mngr/internal/api/auth"
-	"aura-mngr/internal/api/response"
-	"aura-mngr/internal/gpu"
-	"aura-mngr/internal/k8s/podspec"
-	"aura-mngr/internal/service/asset"
-	"aura-mngr/internal/service/instance"
-	"aura-mngr/internal/service/snapshot"
-	"aura-mngr/pkg/placement"
+	authapi "simtakt/internal/api/auth"
+	"simtakt/internal/api/response"
+	"simtakt/internal/gpu"
+	"simtakt/internal/k8s/podspec"
+	"simtakt/internal/service/asset"
+	"simtakt/internal/service/instance"
+	"simtakt/internal/service/snapshot"
+	"simtakt/pkg/placement"
 
 	"github.com/go-chi/chi/v5"
 )

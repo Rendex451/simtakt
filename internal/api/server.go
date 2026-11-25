@@ -6,11 +6,11 @@ import (
 	"net/http"
 	"time"
 
-	authapi "aura-mngr/internal/api/auth"
-	"aura-mngr/internal/api/response"
-	"aura-mngr/internal/service/auth"
-	"aura-mngr/internal/service/project"
-	"aura-mngr/web"
+	authapi "simtakt/internal/api/auth"
+	"simtakt/internal/api/response"
+	"simtakt/internal/service/auth"
+	"simtakt/internal/service/project"
+	"simtakt/web"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -106,7 +106,7 @@ func (s *Server) Router() http.Handler {
 			r.With(authapi.RequireEnv(auth.EnvDev)).Delete("/playbacks/{id}", s.cancelPlayback)
 		})
 
-		// Создание, удаление и перезапуск — с правами окружения dev, как в v1;
+		// Создание, удаление и перезапуск — с правами окружения dev;
 		// удаление и перезапуск дополнительно — только владелец или admin.
 		r.Get("/instances", s.listInstances)
 		r.With(authapi.RequireEnv(auth.EnvDev)).Post("/instances", s.createInstance)
@@ -130,7 +130,7 @@ func (s *Server) Router() http.Handler {
 			r.Post("/snapshot", s.createSnapshot)
 		})
 
-		// Снимок делает любой вошедший пользователь, как в v1; удаляет —
+		// Снимок делает любой вошедший пользователь; удаляет —
 		// владелец снапшота или admin, проверка в сервисе.
 		r.Get("/snapshots", s.listSnapshots)
 		r.Route("/snapshots/{sid}", func(r chi.Router) {

@@ -1,11 +1,11 @@
-# Quickstart: развёртывание и приёмка AURA v2
+# Quickstart: развёртывание и приёмка SimTakt
 
 Этот документ — сценарий приёмки на стенде: если все шаги проходят, итерация готова.
 
 ## 1. Кластер
 
-1. На каждой машине: `deploy/k3s/preflight.sh server|agent`.
-2. Служебная нода: `deploy/k3s/install-server.sh`; GPU-ноды: `K3S_TOKEN=... deploy/k3s/install-agent.sh`.
+1. Указать параметры сети в `reference/prototype/config.env`.
+2. Выполнить `reference/prototype/00-k3s/preflight.sh` с аргументом `server` на служебной ноде и `agent` на GPU-нодах. Затем запустить `reference/prototype/00-k3s/install-server.sh` на служебной ноде и `K3S_TOKEN=... reference/prototype/00-k3s/install-agent.sh` на GPU-нодах.
 3. `kubectl get nodes -L aura.dev/gpu` — все ноды `Ready`, у GPU-нод `true`.
 4. На GPU-нодах **не** установлен NVIDIA device plugin.
 
@@ -19,9 +19,13 @@
 
 В `aura-k3s-nodes` входят все ноды кластера, включая сервер k3s, и только они. NodePort-ы менеджера (30080) и S3 (30333) на служебной ноде переправляют соединение в под, то есть пересылают его из `wt0` в сеть подов, а NetBird разрешает такую пересылку только маршрутизаторам сети `10.142.0.0/16`. Без служебной ноды в группе API и presigned-ссылки на ней недоступны, хотя порт 6443 отвечает.
 
-## 4. AURA
+## 4. SimTakt
+
+На служебной ноде из корня репозитория:
 
 ```bash
+docker build -t simtakt-manager:dev .
+docker save simtakt-manager:dev | sudo k3s ctr images import -
 cp deploy/k8s/secrets.example.yaml deploy/k8s/secrets.yaml   # заполнить
 kubectl apply -k deploy/k8s
 kubectl -n aura get pods                                      # manager, postgres, seaweedfs — Running
@@ -85,11 +89,11 @@ completed/failed. `print` непосредственного запуска и t
 вывод последующих обработчиков сцены — в Instance logs. Обычный скрипт
 `if __name__ == "__main__": print(__file__)` проверяет запуск файла без Script Editor.
 
-На служебной ноде, из каталога с текущим исходным кодом `aura-mngr/`:
+На служебной ноде, из корня репозитория:
 
 ```bash
 grep -F 'var FEATURES={snapshots:true,restore:true,jobs:true};' web/index.html
-phase5_image="docker.io/library/aura-manager:phase5-$(date -u +%Y%m%d%H%M%S)"
+phase5_image="docker.io/library/simtakt-manager:phase5-$(date -u +%Y%m%d%H%M%S)"
 docker build -t "$phase5_image" .
 docker save "$phase5_image" | sudo k3s ctr images import -
 sudo k3s kubectl apply -f deploy/k8s/rbac.yaml
@@ -102,7 +106,7 @@ sudo k3s kubectl -n aura logs deployment/aura-manager --tail=100
 Каждая сборка получает отдельный тег, который указывается в Deployment. Образ
 импортируется в containerd именно служебной ноды, где запускается менеджер.
 UI встроен в бинарник менеджера; обновление ConfigMap меняет скрипты подов, но
-не HTML интерфейса. `deploy/k8s/manager.yaml` использует `aura-manager:dev` для
+не HTML интерфейса. `deploy/k8s/manager.yaml` использует `simtakt-manager:dev` для
 начального развёртывания; повторное применение этого файла устанавливает этот тег.
 Версию страницы проверяют по адресу UI, независимо от поля API URL на странице входа:
 
@@ -129,7 +133,7 @@ ConfigMap `aura-train-bin` с `python` и `train-upload`. Проверка ис�
 Код устанавливает обработчик SIGTERM после создания SimulationApp и завершается с 75
 только после сохранения чекпоинта. Общий grace учитывает также финальную выгрузку.
 
-Команды выполняются из `aura-mngr/`; `API` — URL менеджера, `TOKEN` — JWT пользователя
+Команды выполняются из корня репозитория; `API` — URL менеджера, `TOKEN` — JWT пользователя
 с правом `dev`. `NODE_A` и `NODE_B` — две разные готовые GPU-ноды из `GET /nodes`.
 
 ```bash
@@ -240,14 +244,14 @@ done
 
 ### Обновление приложения на служебной ноде
 
-Команды выполняются из каталога `aura-mngr` с исходным кодом проверяемой версии.
+Команды выполняются из корня репозитория.
 
 ```bash
 BUILD_TAG="simtakt-$(date -u +%Y%m%d%H%M%S)"
-docker build -t "aura-manager:${BUILD_TAG}" .
-docker save "aura-manager:${BUILD_TAG}" | sudo k3s ctr images import -
+docker build -t "simtakt-manager:${BUILD_TAG}" .
+docker save "simtakt-manager:${BUILD_TAG}" | sudo k3s ctr images import -
 kubectl apply -k deploy/k8s/
-kubectl -n aura set image deployment/aura-manager "manager=aura-manager:${BUILD_TAG}"
+kubectl -n aura set image deployment/aura-manager "manager=simtakt-manager:${BUILD_TAG}"
 kubectl -n aura rollout status deployment/aura-manager --timeout=180s
 kubectl -n aura logs deployment/aura-manager --tail=100
 ```
@@ -259,8 +263,8 @@ kubectl -n aura logs deployment/aura-manager --tail=100
 Проверка доступности GUI проектов из пользовательской сети
 
 ```bash
-AURA_URL=http://100.120.128.101:30080
-curl -fsS "${AURA_URL}/ui/" | grep -F workspace.js
+SIMTAKT_URL=http://100.120.128.101:30080
+curl -fsS "${SIMTAKT_URL}/ui/" | grep -F workspace.js
 ```
 
 ### Приёмка через GUI
@@ -324,9 +328,9 @@ curl -fsS "${AURA_URL}/ui/" | grep -F workspace.js
 После входа можно использовать JWT из ответа `/auth/login`. Токен задаётся в `AURA_TOKEN`.
 
 ```bash
-curl -fsS -H "Authorization: Bearer ${AURA_TOKEN}" "${AURA_URL}/diagnostics"
-curl -fsS -H "Authorization: Bearer ${AURA_TOKEN}" "${AURA_URL}/projects"
-curl -fsS -H "Authorization: Bearer ${AURA_TOKEN}" "${AURA_URL}/playbacks"
+curl -fsS -H "Authorization: Bearer ${AURA_TOKEN}" "${SIMTAKT_URL}/diagnostics"
+curl -fsS -H "Authorization: Bearer ${AURA_TOKEN}" "${SIMTAKT_URL}/projects"
+curl -fsS -H "Authorization: Bearer ${AURA_TOKEN}" "${SIMTAKT_URL}/playbacks"
 kubectl -n aura get pods -o wide
 kubectl -n aura logs deployment/aura-manager --tail=200
 ```

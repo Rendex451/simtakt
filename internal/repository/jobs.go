@@ -1,11 +1,11 @@
 package repository
 
 import (
-	"aura-mngr/internal/k8s/podspec"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"simtakt/internal/k8s/podspec"
 	"time"
 
 	"github.com/jackc/pgx/v5"

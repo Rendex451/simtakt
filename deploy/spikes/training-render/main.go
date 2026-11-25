@@ -1,5 +1,5 @@
 // training-render печатает Job из того же построителя, что использует менеджер.
-// Это вспомогательный рендерер стенда, не пользовательский CLI AURA.
+// Это вспомогательный рендерер стенда, не пользовательский CLI SimTakt.
 package main
 
 import (
@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"aura-mngr/internal/k8s/podspec"
+	"simtakt/internal/k8s/podspec"
 )
 
 func main() {

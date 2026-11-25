@@ -8,9 +8,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"aura-mngr/internal/service/asset"
-	"aura-mngr/internal/service/job"
-	"aura-mngr/internal/storage/s3"
+	"simtakt/internal/service/asset"
+	"simtakt/internal/service/job"
+	"simtakt/internal/storage/s3"
 )
 
 var usdReference = regexp.MustCompile(`@([^@\r\n]+)@`)

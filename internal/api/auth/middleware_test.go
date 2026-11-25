@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"aura-mngr/internal/service/auth"
+	"simtakt/internal/service/auth"
 )
 
 func run(mw func(http.Handler) http.Handler, claims *auth.Claims) int {

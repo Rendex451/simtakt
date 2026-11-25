@@ -11,13 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"aura-mngr/internal/gpu"
-	"aura-mngr/internal/service/asset"
-	"aura-mngr/internal/service/auth"
-	"aura-mngr/internal/service/auth/authtest"
-	"aura-mngr/internal/service/instance"
-	"aura-mngr/internal/service/snapshot"
-	"aura-mngr/pkg/placement"
+	"simtakt/internal/gpu"
+	"simtakt/internal/service/asset"
+	"simtakt/internal/service/auth"
+	"simtakt/internal/service/auth/authtest"
+	"simtakt/internal/service/instance"
+	"simtakt/internal/service/snapshot"
+	"simtakt/pkg/placement"
 )
 
 // fakeInstances записывает вызовы и возвращает заданные ошибки.

@@ -4,7 +4,7 @@ import (
 	"context"
 	"log/slog"
 
-	"aura-mngr/internal/k8s"
+	"simtakt/internal/k8s"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/tools/cache"

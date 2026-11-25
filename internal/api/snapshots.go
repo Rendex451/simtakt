@@ -7,9 +7,9 @@ import (
 	"io"
 	"net/http"
 
-	"aura-mngr/internal/api/response"
-	"aura-mngr/internal/service/instance"
-	"aura-mngr/internal/service/snapshot"
+	"simtakt/internal/api/response"
+	"simtakt/internal/service/instance"
+	"simtakt/internal/service/snapshot"
 
 	"github.com/go-chi/chi/v5"
 )

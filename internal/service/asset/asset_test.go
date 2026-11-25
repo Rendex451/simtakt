@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"aura-mngr/internal/storage/s3"
+	"simtakt/internal/storage/s3"
 )
 
 type fakeStore struct {

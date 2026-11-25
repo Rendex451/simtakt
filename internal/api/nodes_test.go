@@ -7,10 +7,10 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"aura-mngr/internal/gpu"
-	"aura-mngr/internal/service/auth"
-	"aura-mngr/internal/service/auth/authtest"
-	"aura-mngr/pkg/placement"
+	"simtakt/internal/gpu"
+	"simtakt/internal/service/auth"
+	"simtakt/internal/service/auth/authtest"
+	"simtakt/pkg/placement"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"

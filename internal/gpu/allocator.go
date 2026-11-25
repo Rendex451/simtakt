@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"aura-mngr/internal/k8s"
-	"aura-mngr/internal/k8s/podspec"
-	"aura-mngr/pkg/placement"
+	"simtakt/internal/k8s"
+	"simtakt/internal/k8s/podspec"
+	"simtakt/pkg/placement"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -45,7 +45,7 @@ type Reservation struct {
 }
 
 // Allocator выбирает карту для новой нагрузки и резервирует на ней слот.
-// Занятость считается заново при каждом выборе: из подов AURA в кэше
+// Занятость считается заново при каждом выборе: из подов SimTakt в кэше
 // informer плюс резервы, ещё не ставшие подами. Поэтому учёт переживает
 // перезапуск менеджера: после него резервов нет, а поды на месте.
 type Allocator struct {

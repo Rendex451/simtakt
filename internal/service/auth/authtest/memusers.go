@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"aura-mngr/internal/repository"
+	"simtakt/internal/repository"
 )
 
 // MemUsers ведёт себя как repository.Users, включая ошибки ErrUserNotFound и

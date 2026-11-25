@@ -13,14 +13,14 @@ import (
 	"testing"
 	"time"
 
-	"aura-mngr/internal/k8s/podspec"
-	"aura-mngr/internal/repository"
-	"aura-mngr/internal/service/asset"
-	"aura-mngr/internal/service/instance"
-	"aura-mngr/internal/service/job"
-	"aura-mngr/internal/storage/s3"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"simtakt/internal/k8s/podspec"
+	"simtakt/internal/repository"
+	"simtakt/internal/service/asset"
+	"simtakt/internal/service/instance"
+	"simtakt/internal/service/job"
+	"simtakt/internal/storage/s3"
 )
 
 type memoryRecords struct {

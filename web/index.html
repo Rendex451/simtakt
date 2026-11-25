@@ -301,7 +301,7 @@ body{font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary)
         <div class="form-field full"><label for="j-cmd">Command</label><input type="text" id="j-cmd" placeholder="python train.py --headless" style="font-family:var(--font-mono)"/>
           <div class="hint">Complete command line, no shell. Quote arguments with spaces: "a b".</div></div>
         <div class="form-field full"><label for="j-env">Environment (optional)</label><textarea id="j-env" placeholder="MAX_ITERATIONS=100&#10;NUM_ENVS=1024"></textarea>
-          <div class="hint">One KEY=VALUE per line. AURA_*, NVIDIA_* and PATH are set by AURA.</div></div>
+          <div class="hint">One KEY=VALUE per line. AURA_*, NVIDIA_* and PATH are set by SimTakt.</div></div>
         <div class="form-field"><label for="j-node">Node (machine)</label><select id="j-node" onchange="onNodeChange('j')"></select></div>
         <div class="form-field"><label for="j-gpu">GPU</label><select id="j-gpu"></select></div>
         <div class="form-field"><label for="j-resume">Resume from job (optional)</label><select id="j-resume"></select></div>

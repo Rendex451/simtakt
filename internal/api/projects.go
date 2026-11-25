@@ -6,12 +6,12 @@ import (
 	"io"
 	"net/http"
 
-	"aura-mngr/internal/api/response"
-	"aura-mngr/internal/repository"
-	"aura-mngr/internal/service/instance"
-	"aura-mngr/internal/service/job"
-	"aura-mngr/internal/service/project"
 	"github.com/go-chi/chi/v5"
+	"simtakt/internal/api/response"
+	"simtakt/internal/repository"
+	"simtakt/internal/service/instance"
+	"simtakt/internal/service/job"
+	"simtakt/internal/service/project"
 )
 
 func projectError(w http.ResponseWriter, err error) {

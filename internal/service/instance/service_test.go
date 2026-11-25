@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"aura-mngr/internal/gpu"
-	"aura-mngr/internal/k8s"
-	"aura-mngr/internal/k8s/podspec"
-	"aura-mngr/internal/repository"
-	"aura-mngr/pkg/placement"
+	"simtakt/internal/gpu"
+	"simtakt/internal/k8s"
+	"simtakt/internal/k8s/podspec"
+	"simtakt/internal/repository"
+	"simtakt/pkg/placement"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"

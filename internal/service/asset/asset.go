@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"aura-mngr/internal/storage/s3"
+	"simtakt/internal/storage/s3"
 )
 
 var (

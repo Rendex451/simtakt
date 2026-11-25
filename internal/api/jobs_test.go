@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"aura-mngr/internal/repository"
-	"aura-mngr/internal/service/auth"
-	"aura-mngr/internal/service/auth/authtest"
-	"aura-mngr/internal/service/job"
+	"simtakt/internal/repository"
+	"simtakt/internal/service/auth"
+	"simtakt/internal/service/auth/authtest"
+	"simtakt/internal/service/job"
 )
 
 type fakeJobs struct {

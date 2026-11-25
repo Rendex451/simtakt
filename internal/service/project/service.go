@@ -16,11 +16,11 @@ import (
 	"strings"
 	"time"
 
-	"aura-mngr/examples"
-	"aura-mngr/internal/repository"
-	"aura-mngr/internal/service/asset"
-	"aura-mngr/internal/service/job"
-	"aura-mngr/internal/storage/s3"
+	"simtakt/examples"
+	"simtakt/internal/repository"
+	"simtakt/internal/service/asset"
+	"simtakt/internal/service/job"
+	"simtakt/internal/storage/s3"
 )
 
 type Records interface {

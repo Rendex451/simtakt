@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"aura-mngr/internal/repository"
-	"aura-mngr/internal/service/auth/authtest"
+	"simtakt/internal/repository"
+	"simtakt/internal/service/auth/authtest"
 
 	"github.com/golang-jwt/jwt/v5"
 )

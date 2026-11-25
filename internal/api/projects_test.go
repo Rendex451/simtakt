@@ -13,15 +13,15 @@ import (
 	"strings"
 	"testing"
 
-	"aura-mngr/internal/repository"
-	"aura-mngr/internal/service/auth"
-	"aura-mngr/internal/service/auth/authtest"
-	"aura-mngr/internal/service/project"
-	"aura-mngr/internal/storage/s3"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	corev1 "k8s.io/api/core/v1"
+	"simtakt/internal/repository"
+	"simtakt/internal/service/auth"
+	"simtakt/internal/service/auth/authtest"
+	"simtakt/internal/service/project"
+	"simtakt/internal/storage/s3"
 )
 
 type projectRecordsHTTP struct {

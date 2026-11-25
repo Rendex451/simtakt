@@ -9,9 +9,9 @@ sidecar `train-upload` и пример `examples/jobs/checkpoint/train.py`. Пр
 
 - На GPU-ноде импортированы Isaac Lab 2.3.2 и rclone 1.75.2; карта свободна.
 - В namespace `aura` есть Secret `aura-s3` и бакеты `code`, `runs`.
-- Новый каталог `scripts/` находится на служебной ноде в `~/aura-mngr/scripts/`.
+- Новый каталог `scripts/` находится на служебной ноде в `~/simtakt/scripts/`.
 - На ноутбуке есть Go, Docker, Python 3, `jq`, `sha256sum`, `tar` и доступ к S3.
-- Команды ноутбука выполняются из `aura-mngr/`. Kubernetes доступен только на
+- Команды ноутбука выполняются из `simtakt/`. Kubernetes доступен только на
   служебной ноде по SSH; kubeconfig на ноутбуке не нужен.
 
 Job содержит finalizer `aura.dev/persist-job`. При прямом запуске манифеста без
@@ -71,7 +71,7 @@ printf 'ID=%s\nJOB=%s\n' "$ID" "$JOB"
 ## 3. На служебной ноде по SSH: запуск
 
 ```bash
-cd ~/aura-mngr
+cd ~/simtakt
 k() { sudo k3s kubectl -n aura "$@"; }
 k apply -k scripts
 JOB=<имя из шага 2>
@@ -136,7 +136,7 @@ s3 cat "s3:runs/$ID/.aura/complete.json"
 содержимого каталога `.aura/`. Ошибка или отсутствие маркера — неуспешная выгрузка,
 даже если train успел завершиться с 75.
 
-## 6. На служебной ноде: сохранить результат и снять только finalizer AURA
+## 6. На служебной ноде: сохранить результат и снять только finalizer SimTakt
 
 Результат из шага 4 сохранить до очистки. При успешном прохождении снять только
 `aura.dev/persist-job`, сохранив чужие finalizer и проверив resourceVersion:
@@ -155,7 +155,7 @@ k wait --for=delete "pod/$POD" --timeout=60s
 
 Если проверка неуспешна, сначала сохранить логи train/fetch/upload и JSON пода.
 Затем выполнить Orphan и удаление пода из шага 4 (если ещё не выполнены), дождаться
-завершения контейнеров и снять только finalizer AURA тем же способом. Не снимать
+завершения контейнеров и снять только finalizer SimTakt тем же способом. Не снимать
 finalizer работающего пода и не удалять namespace/PVC ради очистки spike.
 
 ## Продолжение и границы проверки
@@ -167,4 +167,4 @@ finalizer работающего пода и не удалять namespace/PVC �
 
 Эта проверка относится к прямому запуску манифеста без записи в `jobs`.
 При запуске через API статусы сохраняет и finalizer снимает сервис обучения.
-Приёмка API описана в `specs/001-aura-v2-k3s/quickstart.md`.
+Приёмка API описана в `specs/001-simtakt-k3s/quickstart.md`.

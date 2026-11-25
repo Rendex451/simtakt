@@ -9,9 +9,9 @@ import (
 	"net/http"
 	"time"
 
-	authapi "aura-mngr/internal/api/auth"
-	"aura-mngr/internal/api/response"
-	"aura-mngr/internal/service/asset"
+	authapi "simtakt/internal/api/auth"
+	"simtakt/internal/api/response"
+	"simtakt/internal/service/asset"
 )
 
 // Assets — сервис ассетов (asset.Service).

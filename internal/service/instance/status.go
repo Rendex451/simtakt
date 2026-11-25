@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"aura-mngr/internal/k8s/podspec"
+	"simtakt/internal/k8s/podspec"
 
 	corev1 "k8s.io/api/core/v1"
 )

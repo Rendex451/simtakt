@@ -5,11 +5,11 @@ import (
 	"strings"
 	"time"
 
-	"aura-mngr/internal/api/response"
-	"aura-mngr/internal/k8s/podspec"
 	"github.com/go-chi/chi/v5"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"simtakt/internal/api/response"
+	"simtakt/internal/k8s/podspec"
 )
 
 type preparationStage struct {

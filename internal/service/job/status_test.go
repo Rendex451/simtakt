@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"aura-mngr/internal/k8s/podspec"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"simtakt/internal/k8s/podspec"
 )
 
 func terminated(code int32, reason string) *corev1.Pod {

@@ -1,4 +1,4 @@
-# Задачи: AURA v2 на k3s
+# Задачи: SimTakt на k3s
 
 **Вход:** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/](contracts/)
 
@@ -20,9 +20,9 @@
 
 ## Фаза 1. Основа
 
-- [x] **T010** Скелет Go-модуля `aura-mngr` в каталоге `aura-mngr/` по структуре из `plan.md`. Код v1 в корне репозитория не меняется.
+- [x] **T010** Go-модуль `simtakt` по структуре из `plan.md`.
 - [x] **T011** [P] `internal/config`: переменные из `plan.md`, тесты.
-- [x] **T012** [P] Общий `pgxpool` в `main`, миграции таблиц `gpus`, `snapshots`, `jobs`, `events` (`users` из v1 без изменений).
+- [x] **T012** [P] Общий `pgxpool` в `main`, миграции таблиц `users`, `gpus`, `snapshots`, `jobs`, `events`.
 - [x] **T013** [P] `internal/k8s`: клиент (in-cluster и kubeconfig для разработки), informers подов (`app.kubernetes.io/managed-by=aura`) и нод (`aura.dev/gpu=true`).
 - [x] **T014** [P] `internal/storage/s3`: put, get, head, list, presign PUT/GET; тесты на минимальном S3 (например, контейнер SeaweedFS в тестах интеграции).
 - [x] **T015** [P] `deploy/k8s`: namespace, runtimeclass, rbac, postgres, seaweedfs (+ Job создания бакетов), secrets.example, kustomization.
@@ -35,7 +35,7 @@
 - [x] **T020** [P] `pkg/placement`: типы `GPU`, `Workload`, `Request`; интерфейс стратегии; `least-loaded` (слоты → память → индекс); табличные тесты.
 - [x] **T021** [P] `internal/gpu/discovery`: построение пода обнаружения (чистая функция, `podspec.DiscoveryPod`), разбор вывода `nvidia-smi` (тесты), запись в `gpus`, пометка `missing`.
 - [x] **T022** `internal/gpu/allocator`: состояние карт = учёт + поды из informer + резервы; режимы размещения (FR-026); мьютекс; резервы с TTL; снятие резерва по появлению пода. Тест на гонку: 20 параллельных `Reserve` при K слотах → ровно K успехов (SC-003).
-- [x] **T025** HTTP-слой из v1: сервер на chi, `/healthz`, JWT-аутентификация, роли и проверка окружения, `/auth/*`, репозиторий `users` на общем пуле; ошибки — `{"error": ...}` по `contracts/api.md`. Нужен для T023 и T024.
+- [x] **T025** HTTP-слой: сервер на chi, `/healthz`, JWT-аутентификация, роли и проверка окружения, `/auth/*`, репозиторий `users` на общем пуле; ошибки — `{"error": ...}` по `contracts/api.md`. Нужен для T023 и T024.
 - [x] **T023** Обнаружение при старте, при появлении ноды и по `POST /nodes/{node}/discover`.
 - [x] **T024** `GET /nodes` с картами и занятостью.
 
@@ -48,7 +48,7 @@
 - [x] **T032** `service/instance`: create (синхронный `id` + фон), list, get, delete, restart поверх k8s и allocator; события в `events`.
 - [x] **T033** Прокси `scene/load`, `scene/reset`, `script/exec`, `stream/reset` по IP пода; логи из `pods/log`; `health`.
 - [x] **T034** [P] `scripts/scene_server.py`: эндпоинты `/stream/status` и `/stream/reset` из прототипа + тесты на заглушках; ConfigMap генерируется kustomize.
-- [x] **T035** Хендлеры `/instances` по `contracts/api.md`, права и окружения как в v1.
+- [x] **T035** Хендлеры `/instances` по `contracts/api.md`, проверка прав на окружение и владение инстансом.
 - [x] **T036** [P] `web/index.html`: адрес стрима — IP пода, выбор ноды и карты, кнопка сброса стрима.
 
 **Контрольная точка:** сценарии истории 1 и SC-001 для инстансов проходят на стенде. Пройдена 2026-10-26 на `etu-pc-6` через веб-интерфейс: создание, стрим по IP пода, сброс стрима, логи, перезапуск, удаление.
@@ -57,7 +57,7 @@
 
 - [x] **T040** [P] Скрипт `fetch` для init-контейнера (`chown` кэша шейдеров, ассеты под `flock`, снапшот) и его тест в контейнере rclone.
 - [x] **T041** `service/asset`: `GET /assets`, `POST /assets/uploads` (presigned PUT).
-- [x] **T042** `service/snapshot` поверх S3 и PostgreSQL: создание (экспорт → `config.json` и `rclone copy` через `pods/exec` в контейнер `sync`), список, получение, удаление; проверка совместимости из v1; вкладка и кнопка снапшотов в `web/index.html` (`FEATURES.snapshots`).
+- [x] **T042** `service/snapshot` поверх S3 и PostgreSQL: создание (экспорт → `config.json` и `rclone copy` через `pods/exec` в контейнер `sync`), список, получение, удаление; проверка совместимости версий Isaac Sim; вкладка и кнопка снапшотов в `web/index.html` (`FEATURES.snapshots`).
 - [x] **T043** Создание инстанса из снапшота на любой ноде (init `fetch` + `--/aura/snapshotId`); кнопка запуска из снапшота в `web/index.html` (`FEATURES.restore`).
 - [ ] **T045** Ассеты NVIDIA в S3 (FR-046): скрипт копирования выбранных префиксов `Assets/Isaac/5.1` в `assets/nvidia/isaac/5.1/` с машины с доступом к облаку NVIDIA; проверка на стенде, что сессия и обучение Cartpole берут ассеты из кэша ноды, включая способ передать корень ассетов коду обучения.
 - [x] **T046** Проверка результата `open_stage_async`; состояние восстановления, `/aura/health` для диагностики и `/aura/ready` для probes, без пересечения со служебными маршрутами Kit; тесты успешного и неудачного открытия сцены.

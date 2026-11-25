@@ -1,13 +1,13 @@
 package api
 
 import (
-	"aura-mngr/internal/api/response"
-	"aura-mngr/web"
 	"crypto/sha256"
 	"fmt"
 	"github.com/go-chi/chi/v5"
 	"net/http"
 	"runtime/debug"
+	"simtakt/internal/api/response"
+	"simtakt/web"
 )
 
 func (s *Server) diagnosticsInfo(w http.ResponseWriter, r *http.Request) {

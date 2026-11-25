@@ -7,8 +7,8 @@ import (
 	"sync"
 	"testing"
 
-	"aura-mngr/internal/k8s/podspec"
-	"aura-mngr/pkg/placement"
+	"simtakt/internal/k8s/podspec"
+	"simtakt/pkg/placement"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"

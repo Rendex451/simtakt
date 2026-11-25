@@ -154,7 +154,7 @@ func TestTrainingJobInvalid(t *testing.T) {
 		{"env", func(s *Training) { s.Env = "stage" }}, {"grace", func(s *Training) { s.GraceSeconds = 901 }}, {"negative grace", func(s *Training) { s.GraceSeconds = -1 }},
 		{"resume id", func(s *Training) { s.ResumeFrom = "../abc" }}, {"self resume", func(s *Training) { s.ResumeFrom = s.ID }},
 		{"asset traversal", func(s *Training) { s.Assets = []string{"robot/../"} }}, {"absolute dataset", func(s *Training) { s.Datasets = []string{"/dataset/"} }}, {"duplicate", func(s *Training) { s.Assets = []string{"robot/", "robot/"} }},
-		{"AURA", func(s *Training) { s.EnvVars = map[string]string{"AURA_JOB_ID": "override"} }}, {"NVIDIA", func(s *Training) { s.EnvVars = map[string]string{"NVIDIA_VISIBLE_DEVICES": "all"} }},
+		{"AURA_JOB_ID", func(s *Training) { s.EnvVars = map[string]string{"AURA_JOB_ID": "override"} }}, {"NVIDIA", func(s *Training) { s.EnvVars = map[string]string{"NVIDIA_VISIBLE_DEVICES": "all"} }},
 		{"PATH", func(s *Training) { s.EnvVars = map[string]string{"PATH": "/tmp"} }}, {"env key", func(s *Training) { s.EnvVars = map[string]string{"bad-key": "x"} }}, {"env NUL", func(s *Training) { s.EnvVars = map[string]string{"KEY": "\x00"} }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

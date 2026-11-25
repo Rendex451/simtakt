@@ -1,4 +1,4 @@
-// Package auth — пользователи, роли, окружения и JWT (как в v1).
+// Package auth — пользователи, роли, окружения и JWT.
 package auth
 
 import (
@@ -9,7 +9,7 @@ import (
 	"log/slog"
 	"time"
 
-	"aura-mngr/internal/repository"
+	"simtakt/internal/repository"
 
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"

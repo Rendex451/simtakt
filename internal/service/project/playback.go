@@ -16,13 +16,13 @@ import (
 	"sync"
 	"time"
 
-	"aura-mngr/examples"
-	"aura-mngr/internal/k8s/podspec"
-	"aura-mngr/internal/repository"
-	"aura-mngr/internal/service/instance"
-	"aura-mngr/internal/service/job"
-	"aura-mngr/internal/storage/s3"
 	corev1 "k8s.io/api/core/v1"
+	"simtakt/examples"
+	"simtakt/internal/k8s/podspec"
+	"simtakt/internal/repository"
+	"simtakt/internal/service/instance"
+	"simtakt/internal/service/job"
+	"simtakt/internal/storage/s3"
 )
 
 type Sessions interface {

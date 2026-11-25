@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"aura-mngr/internal/gpu"
+	"simtakt/internal/gpu"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"

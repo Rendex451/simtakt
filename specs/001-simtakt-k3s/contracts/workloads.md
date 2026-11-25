@@ -197,7 +197,7 @@ spec:
 Перед удалением пода менеджер сохраняет `stop_requested`, удаляет Job с `Orphan` и
 дожидается снятия его ownerReference. При повторе или перезапуске менеджера операция
 продолжается из БД. Job использует `podReplacementPolicy: Failed`, чтобы не создавать
-замену одновременно с завершающимся подом. Код 75 интерпретируется AURA по контейнеру
+замену одновременно с завершающимся подом. Код 75 интерпретируется SimTakt по контейнеру
 `train`, независимо от условия `Failed` Kubernetes Job.
 
 Шаблон пода содержит finalizer `aura.dev/persist-job`. Менеджер сохраняет код выхода,
@@ -270,7 +270,7 @@ rules:
 | `seaweedfs.yaml` | SeaweedFS с S3-шлюзом, том — PVC `local-path` на служебной ноде; Service `NodePort` 30333; Job создания бакетов |
 | `manager.yaml` | Deployment (1 реплика, `Recreate`, служебная нода) + Service `NodePort` 30080 для API |
 | `../../scripts` | `scripts/kustomization.yaml`: ConfigMap `aura-scene-server` из `scripts/scene_server.py` и `aura-train-bin` из `scripts/python` (exec-обёртка точки входа обучения); имена без хэша |
-| `secrets.example.yaml` | `aura-s3`, `aura-db`, `aura-jwt` — шаблон, реальные значения не коммитятся. `aura-s3` хранит удалённое хранилище rclone `s3` в переменных `RCLONE_CONFIG_S3_*`: поды AURA получают его через `envFrom`, менеджер и SeaweedFS берут ключи из тех же полей |
+| `secrets.example.yaml` | `aura-s3`, `aura-db`, `aura-jwt` — шаблон, реальные значения не коммитятся. `aura-s3` хранит удалённое хранилище rclone `s3` в переменных `RCLONE_CONFIG_S3_*`: поды SimTakt получают его через `envFrom`, менеджер и SeaweedFS берут ключи из тех же полей |
 | `kustomization.yaml` | Сборка всего выше |
 
 Служебная нода — сервер k3s: служебные поды выбирают её по метке `node-role.kubernetes.io/control-plane: "true"`, которую k3s ставит сам. API менеджера и S3 доступны пользователям по `NodePort` 30080 и 30333 на NetBird-адресе служебной ноды (`S3_PUBLIC_ENDPOINT`), потому что сеть сервисов k3s в NetBird не маршрутизируется, а presigned-ссылки открываются с машин пользователей.

@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"testing"
 
-	"aura-mngr/internal/service/instance"
-	"aura-mngr/internal/service/snapshot"
+	"simtakt/internal/service/instance"
+	"simtakt/internal/service/snapshot"
 )
 
 type fakeSnapshots struct {

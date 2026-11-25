@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"aura-mngr/internal/service/instance"
+	"simtakt/internal/service/instance"
 )
 
 func scriptMultipart(t *testing.T, names []string, source []byte) (*bytes.Buffer, string) {

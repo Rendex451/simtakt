@@ -1,6 +1,6 @@
-# Менеджер AURA на служебной ноде. Образ собирается на ноде и импортируется
+# Менеджер SimTakt на служебной ноде. Образ собирается на ноде и импортируется
 # в containerd k3s (реестра нет):
-#   docker build -t aura-manager:dev . && docker save aura-manager:dev | sudo k3s ctr images import -
+#   docker build -t simtakt-manager:dev . && docker save simtakt-manager:dev | sudo k3s ctr images import -
 # API доступен пользователям по NodePort 30080 на NetBird-адресе служебной
 # ноды: сеть сервисов k3s в NetBird не маршрутизируется.
 apiVersion: v1
@@ -36,7 +36,7 @@ spec:
         node-role.kubernetes.io/control-plane: "true"
       containers:
         - name: manager
-          image: aura-manager:dev
+          image: simtakt-manager:dev
           imagePullPolicy: IfNotPresent
           ports:
             - {containerPort: 8080}

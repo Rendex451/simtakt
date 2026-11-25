@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"sort"
 
-	"aura-mngr/internal/api/response"
-	"aura-mngr/internal/gpu"
-	"aura-mngr/internal/k8s"
+	"simtakt/internal/api/response"
+	"simtakt/internal/gpu"
+	"simtakt/internal/k8s"
 
 	"github.com/go-chi/chi/v5"
 	corev1 "k8s.io/api/core/v1"

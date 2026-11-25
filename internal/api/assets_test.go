@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"aura-mngr/internal/service/asset"
-	"aura-mngr/internal/storage/s3"
+	"simtakt/internal/service/asset"
+	"simtakt/internal/storage/s3"
 )
 
 // fakeAssetStore отдаёт один уровень бакета и ссылку с ключом в пути.

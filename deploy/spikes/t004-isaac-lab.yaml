@@ -5,7 +5,7 @@
 #   t004-sig-lab     точка входа isaaclab.sh -p
 #   t004-sig-python  точка входа /isaac-sim/python.sh
 #   t004-sig-exec    обёртка exec-python.sh: окружение python.sh, но python
-#                    заменяет shell через exec (как run.sh из examples/ v1)
+#                    заменяет shell через exec
 #
 # Поды t004-sig-* запускают sig.py: на SIGTERM он выходит с кодом 75. Сигнал
 # посылается PID 1 контейнера (так его посылает kubelet при остановке):

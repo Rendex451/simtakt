@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"aura-mngr/internal/gpu"
+	"simtakt/internal/gpu"
 )
 
 func testPool(t *testing.T) *GPUs {

@@ -1,6 +1,6 @@
 # Спайки
 
-Проверки допущений плана на стенде (задачи T001–T004 и T045 в `specs/001-aura-v2-k3s/tasks.md`).
+Проверки допущений плана на стенде (задачи T001–T004 и T045 в `specs/001-simtakt-k3s/tasks.md`).
 T001–T004 создают всё в namespace `aura-spike` и на ноде — в каталогах `/var/lib/aura/kit-cache/spike-*`,
 `/var/lib/aura/cache/assets/spike-d` и `/var/lib/aura/kit-cache/<gpu-uuid>/session`.
 
@@ -13,13 +13,13 @@ T001–T004 создают всё в namespace `aura-spike` и на ноде —
 | `t003-permissions.yaml`, `t003-node-prep.sh` | Права пользователя образа Isaac Sim на каталоги `/var/lib/aura` |
 | `t002-session.yaml` | Сессия Isaac Sim со стримом по IP пода |
 | `t004-isaac-lab.yaml`, `t004-train-job.yaml` | Образ Isaac Lab: версии, точка входа, SIGTERM → код 75, обучение как Job |
-| `t045-train-job.yaml` | Обучение Cartpole с ассетами NVIDIA из кэша ноды (namespace `aura`, нужен развёрнутый AURA) |
+| `t045-train-job.yaml` | Обучение Cartpole с ассетами NVIDIA из кэша ноды (namespace `aura`, нужен развёрнутый SimTakt) |
 | `render.sh` | Подставляет параметры стенда в манифест |
 | `collect.sh` | Собирает статусы, коды выхода, события и логи всех подов в один файл |
 
 ## Подготовка
 
-На машине с `kubectl` (например, `etu-pc-3`), из каталога `aura-mngr/deploy/spikes`:
+На машине с `kubectl` (например, `etu-pc-3`), из каталога `simtakt/deploy/spikes`:
 
 ```bash
 export NODE=etu-pc-6                       # GPU-нода
@@ -195,17 +195,17 @@ kubectl -n aura-spike logs t004-inspect
 
 ## T045. Ассеты NVIDIA из кэша ноды
 
-Нужен развёрнутый AURA (`deploy/k8s`) и образы Isaac Sim, Isaac Lab и rclone на GPU-ноде.
+Нужен развёрнутый SimTakt (`deploy/k8s`) и образы Isaac Sim, Isaac Lab и rclone на GPU-ноде.
 
-1. **Копирование ассетов.** С машины, где открывается облако NVIDIA (ноутбук), в S3 AURA.
+1. **Копирование ассетов.** С машины, где открывается облако NVIDIA (ноутбук), в S3 SimTakt.
    Ключи — из `deploy/k8s/secrets.yaml` (`RCLONE_CONFIG_S3_ACCESS_KEY_ID`/`SECRET_ACCESS_KEY`):
    ```bash
-   cd aura-mngr
+   cd simtakt
    S3_ENDPOINT=http://100.120.128.103:30333 S3_ACCESS_KEY=aura S3_SECRET_KEY=<ключ> ./deploy/nvidia-assets.sh
    ```
    Без аргументов копируются префиксы Cartpole: `Isaac/IsaacLab/Robots/Classic/Cartpole/` (61 КБ) и
    `Isaac/Environments/Grid/` (3,5 МБ). Ожидание: для каждого префикса два одинаковых `Total size` —
-   в облаке NVIDIA и в S3 AURA.
+   в облаке NVIDIA и в S3 SimTakt.
 
    Для загрузки через прокси `HTTP_PROXY`/`HTTPS_PROXY` и `NO_PROXY` передаются
    в контейнер rclone, также поддерживается нижний регистр. Например,
@@ -254,4 +254,4 @@ kubectl delete namespace aura-spike
 sudo rm -rf /var/lib/aura/kit-cache/spike-* /var/lib/aura/cache/assets/spike-d /var/lib/aura/cache/assets/.lock-spike-d
 ```
 
-Кэш шейдеров `/var/lib/aura/kit-cache/<gpu-uuid>/session` можно оставить: это тот же каталог, что использует AURA.
+Кэш шейдеров `/var/lib/aura/kit-cache/<gpu-uuid>/session` можно оставить: это тот же каталог, что использует SimTakt.

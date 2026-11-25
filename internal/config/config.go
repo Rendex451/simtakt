@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"aura-mngr/internal/k8s/podspec"
-	"aura-mngr/pkg/placement"
+	"simtakt/internal/k8s/podspec"
+	"simtakt/pkg/placement"
 )
 
 type Config struct {

@@ -1,7 +1,7 @@
 # Cartpole: обучение и воспроизведение
 
 `train.py` использует задачу `Isaac-Cartpole-Direct-v0` из Isaac Lab 2.3.2 и PPO
-RSL-RL 3.1.2. Архив кода для AURA Jobs содержит `train.py` в корне.
+RSL-RL 3.1.2. Архив кода для SimTakt Jobs содержит `train.py` в корне.
 
 ```bash
 tar -czf /tmp/aura-cartpole-code.tar.gz -C examples/jobs/cartpole train.py
@@ -41,7 +41,7 @@ python3 examples/jobs/cartpole/prepare_playback.py ~/Downloads/policy.json \
   --output /tmp/cartpole_playback.py
 ```
 
-В AURA создать **новый тестовый инстанс** с двумя префиксами ассетов выше.
+В SimTakt создать **новый тестовый инстанс** с двумя префиксами ассетов выше.
 В карточке готового инстанса нажать Python, выбрать `/tmp/cartpole_playback.py`
 и нажать Upload and run. Результат и ошибка запуска отображаются в диалоге,
 последующий вывод обработчиков — в Instance logs. Открыть стрим для просмотра.
@@ -70,7 +70,7 @@ python3 -m unittest discover -s examples/jobs/cartpole -p test_playback.py
 [параметры робота](https://github.com/isaac-sim/IsaacLab/blob/v2.3.2/source/isaaclab_assets/isaaclab_assets/robots/cartpole.py),
 [SingleArticulation](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/py/source/extensions/isaacsim.core.prims/docs/index.html#isaacsim.core.prims.SingleArticulation).
 
-## Проект через GUI AURA
+## Проект через GUI SimTakt
 
 Во вкладке Projects действие From Cartpole template сохраняет `train.py` и `aura.yaml`
 как версию проекта. Training command и Seed редактируются перед Save new version.

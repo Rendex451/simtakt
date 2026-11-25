@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"aura-mngr/internal/api/response"
-	"aura-mngr/internal/service/auth"
+	"simtakt/internal/api/response"
+	"simtakt/internal/service/auth"
 )
 
 type contextKey struct{}

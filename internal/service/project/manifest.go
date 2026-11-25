@@ -9,10 +9,10 @@ import (
 	"regexp"
 	"strings"
 
-	"aura-mngr/internal/k8s/podspec"
-	"aura-mngr/internal/service/asset"
-	"aura-mngr/internal/service/job"
 	"gopkg.in/yaml.v3"
+	"simtakt/internal/k8s/podspec"
+	"simtakt/internal/service/asset"
+	"simtakt/internal/service/job"
 )
 
 const CartpoleAdapter = "cartpole-rsl-rl-v1"
