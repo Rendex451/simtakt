@@ -115,7 +115,7 @@ kubectl -n aura-spike get pod t002-session-a -o wide -w          # ждать RE
 
 1. Под `Ready` — значит, `scene_server` отвечает 200 на `/aura/ready`, сцена загружена. Ответ встроенного `/health` Kit этого не подтверждает.
 2. `kubectl -n aura-spike exec t002-session-a -- nvidia-smi -L` — ровно карта `GPU_UUID`.
-3. С машины в NetBird: Isaac Sim WebRTC Streaming Client на IP пода — видна картинка, работает
+3. С машины с доступом к IP пода: Isaac Sim WebRTC Streaming Client на IP пода — видна картинка, работает
    управление. Отключиться и подключиться снова — записать, проходит ли повторное подключение.
    Если клиент получает «No offer is received from remote»: с той же машины
    `curl -X POST http://<IP пода>:8111/stream/reset` и подключиться ещё раз — записать, помогло ли.
@@ -201,7 +201,7 @@ kubectl -n aura-spike logs t004-inspect
    Ключи — из `deploy/k8s/secrets.yaml` (`RCLONE_CONFIG_S3_ACCESS_KEY_ID`/`SECRET_ACCESS_KEY`):
    ```bash
    cd simtakt
-   S3_ENDPOINT=http://100.120.128.103:30333 S3_ACCESS_KEY=aura S3_SECRET_KEY=<ключ> ./deploy/nvidia-assets.sh
+   S3_ENDPOINT=http://s3.example.org:30333 S3_ACCESS_KEY=aura S3_SECRET_KEY=<ключ> ./deploy/nvidia-assets.sh
    ```
    Без аргументов копируются префиксы Cartpole: `Isaac/IsaacLab/Robots/Classic/Cartpole/` (61 КБ) и
    `Isaac/Environments/Grid/` (3,5 МБ). Ожидание: для каждого префикса два одинаковых `Total size` —
@@ -210,8 +210,8 @@ kubectl -n aura-spike logs t004-inspect
    Для загрузки через прокси `HTTP_PROXY`/`HTTPS_PROXY` и `NO_PROXY` передаются
    в контейнер rclone, также поддерживается нижний регистр. Например,
    `HTTPS_PROXY=socks5://127.0.0.1:1080`; локальный прокси доступен благодаря
-   `--network host` на Linux. NetBird-адрес S3 исключается из прокси через
-   `NO_PROXY=localhost,127.0.0.1,100.64.0.0/10,10.0.0.0/8`.
+   `--network host` на Linux. Если к S3 нужен прямой доступ, добавьте его хост в
+   `NO_PROXY`, например `NO_PROXY=localhost,127.0.0.1,s3.example.org`.
 2. **Сессия.** В UI создать инстанс с ассетами `nvidia/isaac/5.1/Isaac/IsaacLab/Robots/Classic/Cartpole/`,
    дождаться `ready` и загрузить сцену:
    ```bash

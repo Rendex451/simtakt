@@ -50,7 +50,7 @@ type nodeJSON struct {
 	GPUs    []gpuJSON `json:"gpus"`
 }
 
-// nodeAddress — адрес ноды в сети машин (у k3s поверх NetBird — NetBird-адрес).
+// nodeAddress — внутренний адрес ноды из Kubernetes.
 func nodeAddress(n *corev1.Node) string {
 	for _, a := range n.Status.Addresses {
 		if a.Type == corev1.NodeInternalIP {

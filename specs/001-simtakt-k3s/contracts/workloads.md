@@ -273,4 +273,4 @@ rules:
 | `secrets.example.yaml` | `aura-s3`, `aura-db`, `aura-jwt` — шаблон, реальные значения не коммитятся. `aura-s3` хранит удалённое хранилище rclone `s3` в переменных `RCLONE_CONFIG_S3_*`: поды SimTakt получают его через `envFrom`, менеджер и SeaweedFS берут ключи из тех же полей |
 | `kustomization.yaml` | Сборка всего выше |
 
-Служебная нода — сервер k3s: служебные поды выбирают её по метке `node-role.kubernetes.io/control-plane: "true"`, которую k3s ставит сам. API менеджера и S3 доступны пользователям по `NodePort` 30080 и 30333 на NetBird-адресе служебной ноды (`S3_PUBLIC_ENDPOINT`), потому что сеть сервисов k3s в NetBird не маршрутизируется, а presigned-ссылки открываются с машин пользователей.
+Служебные поды выбирают ноду по метке `node-role.kubernetes.io/control-plane: "true"`. Манифесты публикуют API менеджера и шлюз S3 по NodePort `30080` и `30333` соответственно. Для presigned-ссылок менеджер использует доступный клиентам URL, настроенный через `S3_PUBLIC_ENDPOINT` в Secret `aura-s3`.

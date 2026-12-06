@@ -19,7 +19,7 @@
   {
     "name": "etu-pc-6",
     "ready": true,
-    "address": "100.120.128.106",
+    "address": "192.0.2.106",
     "gpus": [
       {"index": 0, "uuid": "GPU-...", "name": "NVIDIA RTX A5000", "memory_total_mb": 24564,
        "slots": 4, "used_slots": 2, "state": "active",

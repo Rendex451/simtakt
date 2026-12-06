@@ -16,8 +16,11 @@ echo "Ждём готовности (первый старт Isaac Sim може�
 kubectl -n aura-proto wait --for=condition=Ready pod/session-a pod/session-b --timeout=20m
 
 echo
-echo "Сессии готовы. Адреса (нужен включённый NetBird и маршрут до сети подов ноды):"
+echo "Сессии готовы. Клиенту нужен доступ к IP подов:"
 for name in session-a session-b; do
   ip=$(kubectl -n aura-proto get pod "$name" -o jsonpath='{.status.podIP}')
-  echo "  $name  $ip   просмотрщик: http://localhost:5173/?server=$ip  или  http://${K3S_SERVER_IP}:${VIEWER_NODEPORT:-30080}/?server=$ip"
+  echo "  $name  $ip   просмотрщик: http://localhost:5173/?server=$ip"
+  if [[ -n "$K3S_SERVER_HOST" ]]; then
+    echo "    просмотрщик в кластере: http://${K3S_SERVER_HOST}:${VIEWER_NODEPORT}/?server=$ip"
+  fi
 done

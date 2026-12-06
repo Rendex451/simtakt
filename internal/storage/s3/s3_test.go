@@ -31,7 +31,7 @@ func TestPresign_usesPublicEndpoint(t *testing.T) {
 		opts     Options
 		wantHost string
 	}{
-		{"public endpoint", Options{Endpoint: "http://seaweedfs-s3.aura:8333", PublicEndpoint: "http://100.120.128.103:30333"}, "100.120.128.103:30333"},
+		{"public endpoint", Options{Endpoint: "http://seaweedfs-s3.aura:8333", PublicEndpoint: "http://s3.example.org:30333"}, "s3.example.org:30333"},
 		{"falls back to endpoint", Options{Endpoint: "http://seaweedfs-s3.aura:8333"}, "seaweedfs-s3.aura:8333"},
 	}
 	for _, tt := range tests {

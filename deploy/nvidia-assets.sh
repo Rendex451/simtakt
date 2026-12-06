@@ -1,10 +1,9 @@
 #!/bin/sh
 # Копирует выбранные префиксы ассетов NVIDIA (Assets/Isaac/5.1 облачного
 # хранилища NVIDIA) в бакет assets SimTakt под nvidia/isaac/5.1/ (FR-046).
-# Запускается с машины, у которой есть доступ и к облаку NVIDIA, и к S3 SimTakt
-# (NodePort 30333 по NetBird):
+# Запускается с машины, у которой есть доступ и к облаку NVIDIA, и к S3 SimTakt.
 #
-#   S3_ENDPOINT=http://100.120.128.103:30333 S3_ACCESS_KEY=aura S3_SECRET_KEY=... \
+#   S3_ENDPOINT=http://s3.example.org:30333 S3_ACCESS_KEY=aura S3_SECRET_KEY=... \
 #     ./deploy/nvidia-assets.sh [префикс ...]
 #
 # Префиксы — относительно Assets/Isaac/5.1/ и оканчиваются на "/". Без
@@ -13,9 +12,9 @@
 # через docker.
 # HTTP_PROXY/HTTPS_PROXY и NO_PROXY (также в нижнем регистре) передаются в
 # контейнер. При --network host локальный SOCKS-прокси доступен по 127.0.0.1;
-# адрес S3 SimTakt включается в NO_PROXY для прямого доступа через NetBird.
+# адрес S3 SimTakt включается в NO_PROXY, если к нему нужен прямой доступ.
 set -eu
-: "${S3_ENDPOINT:?задайте S3_ENDPOINT — адрес S3 SimTakt, например http://100.120.128.103:30333}"
+: "${S3_ENDPOINT:?задайте S3_ENDPOINT — доступный адрес S3 SimTakt}"
 : "${S3_ACCESS_KEY:?задайте S3_ACCESS_KEY}"
 : "${S3_SECRET_KEY:?задайте S3_SECRET_KEY}"
 RCLONE_IMAGE="${RCLONE_IMAGE:-rclone/rclone:1.75.2}"

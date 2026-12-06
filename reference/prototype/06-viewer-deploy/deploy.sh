@@ -4,7 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 source ../config.env
-HOST="${SSH_USER}@${K3S_SERVER_IP}"
+: "${K3S_SERVER_HOST:?укажите адрес служебной ноды}"
+HOST="${SSH_USER}@${K3S_SERVER_HOST}"
 
 echo "1. Сборка"
 (cd ../04-viewer && npm run build)
@@ -19,5 +20,5 @@ envsubst '${SERVICE_NODE} ${VIEWER_DIR} ${VIEWER_NODEPORT}' < viewer.yaml.tpl | 
 kubectl -n aura-proto rollout status deploy/aura-viewer --timeout=120s
 
 echo
-echo "Просмотрщик: http://${K3S_SERVER_IP}:${VIEWER_NODEPORT}/?server=<IP пода сессии>"
+echo "Просмотрщик: http://${K3S_SERVER_HOST}:${VIEWER_NODEPORT}/?server=<IP пода сессии>"
 echo "Обновить страницу после правок: просто запустить этот скрипт ещё раз."

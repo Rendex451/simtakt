@@ -4,7 +4,7 @@
 
 ## 1. Кластер
 
-1. Указать параметры сети в `reference/prototype/config.env`.
+1. Для новой установки указать в `reference/prototype/config.env` доступный нодам `K3S_SERVER_HOST` и при необходимости диапазоны подов и сервисов. На машинах с несколькими интерфейсами можно задать `NODE_IP` и `FLANNEL_IFACE` при запуске скриптов.
 2. Выполнить `reference/prototype/00-k3s/preflight.sh` с аргументом `server` на служебной ноде и `agent` на GPU-нодах. Затем запустить `reference/prototype/00-k3s/install-server.sh` на служебной ноде и `K3S_TOKEN=... reference/prototype/00-k3s/install-agent.sh` на GPU-нодах.
 3. `kubectl get nodes -L aura.dev/gpu` — все ноды `Ready`, у GPU-нод `true`.
 4. На GPU-нодах **не** установлен NVIDIA device plugin.
@@ -13,11 +13,11 @@
 
 На каждую GPU-ноду: `docker save <образ> | sudo k3s ctr images import -` для Isaac Sim 5.1, Isaac Lab 2.x и rclone; на служебную — для образов SeaweedFS и PostgreSQL, если `docker.io` недоступен из k3s.
 
-## 3. NetBird
+## 3. Сетевой доступ
 
-Одна Network на `10.142.0.0/16`, маршрутизатор — группа `aura-k3s-nodes`, политика `aura-users → aura-sessions`, протокол All. У пользователей с другими VPN — исключение `10.142.0.0/16` из их туннеля.
-
-В `aura-k3s-nodes` входят все ноды кластера, включая сервер k3s, и только они. NodePort-ы менеджера (30080) и S3 (30333) на служебной ноде переправляют соединение в под, то есть пересылают его из `wt0` в сеть подов, а NetBird разрешает такую пересылку только маршрутизаторам сети `10.142.0.0/16`. Без служебной ноды в группе API и presigned-ссылки на ней недоступны, хотя порт 6443 отвечает.
+- Пользователь открывает API и GUI по доступному адресу менеджера. Манифест публикует сервис через NodePort `30080`.
+- Нативному клиенту Isaac Sim нужны TCP `49100` и UDP `47998` по `stream_address` сессии. В текущей конфигурации это IP пода.
+- Для открытия presigned-ссылок клиенту нужен доступ к URL S3 из `S3_PUBLIC_ENDPOINT`. Манифест публикует шлюз через NodePort `30333`. Загрузка ассетов из GUI использует адрес менеджера.
 
 ## 4. SimTakt
 
@@ -26,7 +26,14 @@
 ```bash
 docker build -t simtakt-manager:dev .
 docker save simtakt-manager:dev | sudo k3s ctr images import -
-cp deploy/k8s/secrets.example.yaml deploy/k8s/secrets.yaml   # заполнить
+test -f deploy/k8s/secrets.yaml || cp deploy/k8s/secrets.example.yaml deploy/k8s/secrets.yaml
+```
+
+Заполнить `deploy/k8s/secrets.yaml`. Для presigned-ссылок указать `S3_PUBLIC_ENDPOINT`
+в Secret `aura-s3` перед применением манифестов, в том числе при обновлении установки.
+При пустом значении ссылки используют адрес `S3_ENDPOINT` менеджера.
+
+```bash
 kubectl apply -k deploy/k8s
 kubectl -n aura get pods                                      # manager, postgres, seaweedfs — Running
 ```
@@ -263,7 +270,7 @@ kubectl -n aura logs deployment/aura-manager --tail=100
 Проверка доступности GUI проектов из пользовательской сети
 
 ```bash
-SIMTAKT_URL=http://100.120.128.101:30080
+SIMTAKT_URL=http://simtakt.example.org:30080
 curl -fsS "${SIMTAKT_URL}/ui/" | grep -F workspace.js
 ```
 
@@ -271,8 +278,8 @@ curl -fsS "${SIMTAKT_URL}/ui/" | grep -F workspace.js
 
 1. Войти с доступом к dev. В разделе «Сессии» нажать «Запустить Isaac Sim» и
    создать сессию с пустой сценой и автоматическим выбором GPU. Дождаться готовности,
-   скопировать адрес и подключиться из Isaac Sim Streaming Client. Медиа-доступ к
-   IP пода требует маршрута NetBird к сети подов.
+   скопировать адрес и подключиться из Isaac Sim Streaming Client. Проверить
+   доступность адреса сессии с машины клиента.
 2. Сохранить снапшот из карточки сессии. В разделе «Снапшоты» нажать
    «Запустить сессию». Проверить выбранный снапшот и автоматическое размещение,
    затем запустить сессию и проверить восстановленную сцену в стриме.

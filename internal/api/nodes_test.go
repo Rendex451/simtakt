@@ -71,7 +71,7 @@ func TestListNodes(t *testing.T) {
 		{Record: gpu.Record{Node: "etu-pc-6", Index: 0, UUID: "GPU-old", Name: "NVIDIA RTX 3090", MemoryTotalMB: 24576, Slots: 4, State: gpu.StateMissing}},
 		{Record: gpu.Record{Node: "removed-node", Index: 0, UUID: "GPU-x", Slots: 4, State: gpu.StateActive}},
 	}
-	s, _ := newNodesServer(t, usage, gpuNode("etu-pc-6", "100.120.128.106", true), gpuNode("etu-pc-7", "100.120.128.107", false))
+	s, _ := newNodesServer(t, usage, gpuNode("etu-pc-6", "192.0.2.106", true), gpuNode("etu-pc-7", "192.0.2.107", false))
 	dev := s.login(t, "dev1", "dev-pass")
 
 	req := httptest.NewRequest("GET", "/nodes", nil)
@@ -89,7 +89,7 @@ func TestListNodes(t *testing.T) {
 		t.Fatalf("nodes = %+v, want etu-pc-6 and etu-pc-7 only", nodes)
 	}
 	n := nodes[0]
-	if !n.Ready || n.Address != "100.120.128.106" || len(n.GPUs) != 3 {
+	if !n.Ready || n.Address != "192.0.2.106" || len(n.GPUs) != 3 {
 		t.Fatalf("etu-pc-6 = %+v", n)
 	}
 	if g := n.GPUs[0]; g.UUID != "GPU-a" || g.UsedSlots != 2 || g.Slots != 4 || len(g.Workloads) != 2 || g.Workloads[0].Name != "warehouse" {
@@ -110,7 +110,7 @@ func TestListNodes(t *testing.T) {
 }
 
 func TestDiscoverNode(t *testing.T) {
-	s, q := newNodesServer(t, nil, gpuNode("etu-pc-6", "100.120.128.106", true))
+	s, q := newNodesServer(t, nil, gpuNode("etu-pc-6", "192.0.2.106", true))
 	admin := s.login(t, "admin", "admin-pass")
 	dev := s.login(t, "dev1", "dev-pass")
 

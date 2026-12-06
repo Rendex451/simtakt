@@ -64,7 +64,7 @@ func TestLoad_overrides(t *testing.T) {
 		"KIT_CACHE_MODE":     "per-instance",
 		"RESERVATION_TTL":    "90s",
 		"ADMIN_PASSWORD":     "admin",
-		"S3_PUBLIC_ENDPOINT": "http://100.120.128.103:30333",
+		"S3_PUBLIC_ENDPOINT": "http://s3.example.org:30333",
 	}))
 	if err != nil {
 		t.Fatalf("load: %v", err)
@@ -72,7 +72,7 @@ func TestLoad_overrides(t *testing.T) {
 	if cfg.Namespace != "aura-dev" || cfg.Kubeconfig != "/home/dev/.kube/aura" || cfg.IsaacLabImage != "registry.local/isaac-lab:2.3.1" ||
 		cfg.IsaacSimUID != 1000 || cfg.GPUSlots != 2 || cfg.KitCacheMode != "per-instance" ||
 		cfg.ReservationTTL != 90*time.Second || cfg.AdminPassword != "admin" ||
-		cfg.S3PublicEndpoint != "http://100.120.128.103:30333" {
+		cfg.S3PublicEndpoint != "http://s3.example.org:30333" {
 		t.Errorf("overrides not applied: %+v", *cfg)
 	}
 }

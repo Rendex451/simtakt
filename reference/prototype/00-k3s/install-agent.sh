@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Запускать на каждой GPU-ноде: K3S_TOKEN=<токен> ./install-agent.sh
-# Адрес ноды берётся с интерфейса NetBird — адреса машин не меняются.
 set -euo pipefail
 source "$(dirname "$0")/../config.env"
 : "${K3S_TOKEN:?задай K3S_TOKEN из вывода install-server.sh}"
-NB_IP=$(ip -4 -o addr show "$NB_IFACE" | awk '{print $4}' | cut -d/ -f1)
-[[ -n "$NB_IP" ]] || { echo "Нет адреса на $NB_IFACE" >&2; exit 1; }
+: "${K3S_SERVER_HOST:?укажите DNS-имя или IPv4 сервера k3s}"
 
-curl -sfL https://get.k3s.io | K3S_URL="https://${K3S_SERVER_IP}:6443" K3S_TOKEN="${K3S_TOKEN}" \
-  INSTALL_K3S_EXEC="agent --node-ip ${NB_IP} --flannel-iface ${NB_IFACE} --node-label aura.dev/gpu=true" sh -
+args=(agent --node-label aura.dev/gpu=true)
+[[ -z "${NODE_IP:-}" ]] || args+=(--node-ip "$NODE_IP")
+[[ -z "${FLANNEL_IFACE:-}" ]] || args+=(--flannel-iface "$FLANNEL_IFACE")
+curl -sfL https://get.k3s.io | K3S_URL="https://${K3S_SERVER_HOST}:6443" K3S_TOKEN="$K3S_TOKEN" sh -s - "${args[@]}"
 
 if sudo grep -q nvidia /var/lib/rancher/k3s/agent/etc/containerd/config.toml; then
   echo "OK: k3s нашёл runtime nvidia"

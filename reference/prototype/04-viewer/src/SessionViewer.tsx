@@ -8,7 +8,7 @@ import { AppStreamer, StreamType } from '@nvidia/omniverse-webrtc-streaming-libr
 export type StreamTarget = {
   signalingServer: string // IP пода сессии или имя хоста шлюза
   signalingPort: number // 49100 напрямую; 443 через шлюз на следующем шаге
-  mediaServer: string // всегда IP пода: медиа идёт по UDP напрямую через маршрут NetBird
+  mediaServer: string // IP пода для медиапотока по UDP
 }
 
 export type ViewerStatus = 'idle' | 'connecting' | 'streaming' | 'stopped' | 'error'

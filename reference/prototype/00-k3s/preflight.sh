@@ -9,11 +9,10 @@ warn() { printf '  \033[33mWARN\033[0m %s\n' "$1"; }
 bad()  { printf '  \033[31mFAIL\033[0m %s\n' "$1"; FAILED=1; }
 FAILED=0
 
-echo "Интерфейс NetBird"
-NB_IP=$(ip -4 -o addr show "$NB_IFACE" 2>/dev/null | awk '{print $4}' | cut -d/ -f1)
-if [[ -n "$NB_IP" ]]; then ok "$NB_IFACE: $NB_IP"; else bad "интерфейс $NB_IFACE не найден или без IPv4"; fi
-MTU=$(cat "/sys/class/net/$NB_IFACE/mtu" 2>/dev/null || echo "?")
-echo "     MTU $NB_IFACE = $MTU (в подах будет на 50 меньше из-за vxlan)"
+if [[ -n "${FLANNEL_IFACE:-}" ]]; then
+  if ip link show dev "$FLANNEL_IFACE" >/dev/null 2>&1; then ok "интерфейс $FLANNEL_IFACE доступен"
+  else bad "интерфейс $FLANNEL_IFACE не найден"; fi
+fi
 
 echo "Порты, которые займёт k3s"
 PORTS="10250/tcp 8472/udp"

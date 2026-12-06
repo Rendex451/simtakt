@@ -1,8 +1,6 @@
 # SeaweedFS с S3-шлюзом на служебной ноде. Учётные данные S3 — из Secret
-# aura-s3 (те же, что у rclone в подах SimTakt). Пользователям S3 доступен через
-# NodePort 30333 на NetBird-адресе служебной ноды: сеть сервисов k3s
-# (10.143.0.0/16) в NetBird не маршрутизируется, а presigned-ссылки
-# открываются с машин пользователей.
+# aura-s3 (те же, что у rclone в подах SimTakt). Service публикует шлюз через
+# NodePort 30333 для клиентов S3 и доступа к presigned-ссылкам.
 apiVersion: v1
 kind: Service
 metadata:

@@ -29,7 +29,7 @@ SHA=$(sha256sum "$WORK/code.tar.gz" | cut -d' ' -f1)
 
 export RCLONE_CONFIG_S3_TYPE=s3
 export RCLONE_CONFIG_S3_PROVIDER=SeaweedFS
-export RCLONE_CONFIG_S3_ENDPOINT=http://100.120.128.103:30333
+export RCLONE_CONFIG_S3_ENDPOINT=http://s3.example.org:30333
 read -r -p 'S3 access key: ' RCLONE_CONFIG_S3_ACCESS_KEY_ID
 read -r -s -p 'S3 secret key: ' RCLONE_CONFIG_S3_SECRET_ACCESS_KEY
 echo

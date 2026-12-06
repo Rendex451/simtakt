@@ -84,7 +84,7 @@ export default function App() {
         <SessionViewer key={JSON.stringify(active)} target={active} onStatus={onStatus} />
       ) : (
         <div className="empty">
-          Укажите адрес сессии — это IP её пода в <code>kubectl -n aura-proto get pods -o wide</code>. Нужен включённый NetBird.
+          Укажите доступный с этой машины IP пода из <code>kubectl -n aura-proto get pods -o wide</code>.
         </div>
       )}
     </div>
